@@ -8,8 +8,8 @@ import {
   Connection, Keypair, PublicKey, Transaction, TransactionInstruction,
 } from '@solana/web3.js';
 import {
-  FLICKER_PROGRAM_ADDRESS, FLIGHT_PROGRAM_ADDRESS, HAWKEYE_PROGRAM_ADDRESS, SPL_TOKEN_PROGRAM_ADDRESS,
-  Side, createMarketConfigBuilder,
+  FLICKER_PROGRAM_ADDRESS, HAWKEYE_PROGRAM_ADDRESS, SPL_TOKEN_PROGRAM_ADDRESS,
+  Side, createMarketConfigBuilder, flight,
 } from '@ellipsis-labs/rise';
 import {
   SdkLocalnetContext, decodeFixtureInstruction, encodeOraclePriceUpdateData,
@@ -57,7 +57,7 @@ async function launch() {
   await exchange.trySend([await exchange.postOnlyOrder(liquidity, 'SOL', Side.Bid, 72, 60)], liquidity);
 
   const protocol = exchange.fixture.programs;
-  const dumps = [protocol.phoenixEternal, protocol.ember, SPL_TOKEN_PROGRAM_ADDRESS, FLIGHT_PROGRAM_ADDRESS]
+  const dumps = [protocol.phoenixEternal, protocol.ember, SPL_TOKEN_PROGRAM_ADDRESS, flight.FLIGHT_PROGRAM_ADDRESS]
     .flatMap(owner => exchange.vm.getProgramAccounts(address(owner)));
   for (const actor of [trader, counterparty, liquidity]) {
     const account = exchange.vm.getAccount(address(actor.pubkey));
@@ -112,7 +112,7 @@ async function launch() {
   const programs = [
     [protocol.phoenixEternal, paths.phoenixEternal], [protocol.ember, paths.ember],
     [HAWKEYE_PROGRAM_ADDRESS, paths.hawkeye],
-    [FLIGHT_PROGRAM_ADDRESS, paths.flight],
+    [flight.FLIGHT_PROGRAM_ADDRESS, paths.flight],
     [FLICKER_PROGRAM_ADDRESS, paths.flicker],
     [program, programArtifact],
   ];
