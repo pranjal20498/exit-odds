@@ -164,3 +164,25 @@ export function traderAddress(venue: Venue, wallet: PublicKey, index: number, su
     [Buffer.from('trader'), wallet.toBuffer(), Buffer.from([index, subaccount])], venue.phoenix,
   )[0];
 }
+
+export async function settlementSignature(release: Release, offer: Offer) {
+  const entries = await release.connection.getSignaturesForAddress(offer.address, { limit: 12 }, 'confirmed');
+  const expected = offer.state === 'Expired' || offer.state === 'Unclaimed' ? 3 : 2;
+  const offset = expected === 3 ? 0 : 1;
+  for (const entry of entries) {
+    if (entry.err) continue;
+    const result = await release.connection.getTransaction(entry.signature, {
+      commitment: 'confirmed',
+      maxSupportedTransactionVersion: 0,
+    });
+    if (!result || result.meta?.err || result.transaction.message.version !== 'legacy') continue;
+    const message = result.transaction.message;
+    const keys = message.getAccountKeys();
+    const settles = message.compiledInstructions.some(ix =>
+      keys.get(ix.programIdIndex)?.equals(release.program) &&
+      keys.get(ix.accountKeyIndexes[offset])?.equals(offer.address) &&
+      ix.data[0] === expected);
+    if (settles) return entry.signature;
+  }
+  return null;
+}

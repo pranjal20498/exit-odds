@@ -7,7 +7,7 @@ import {
   ATOMS_PER_USDC, WINDOW_SECONDS, fundInstructions, orderInstructions, parseDecimal,
   priceTicks, reclaimInstruction, type Offer, type Terms,
 } from './chain/contract';
-import { configuration, explorer, getVenue, isFunded, readOffers, traderAddress, type Release, type Venue } from './chain/venue';
+import { configuration, explorer, getVenue, isFunded, readOffers, settlementSignature, traderAddress, type Release, type Venue } from './chain/venue';
 import { canSign, connect, signAndSend, watchWallet, type Session } from './chain/wallet';
 
 type Book = Awaited<ReturnType<typeof readOffers>> & { venue: Venue };
@@ -325,6 +325,19 @@ function OfferRow({ offer, release, venue, best, action, disabled, expired, onAc
   const terms = offer.terms;
   const limit = (ticks: bigint) => `$${numberFormat.format(Number(ticks * venue.tickSize) / Number(venue.lotsPerSol) / 1e6)}`;
   const settled = offer.state === 'Filled' || offer.state === 'Underfilled';
+  const resolved = settled || offer.state === 'Expired' || offer.state === 'Unclaimed';
+  const [receipt, setReceipt] = useState('');
+  const [lookup, setLookup] = useState('');
+  async function findReceipt() {
+    setLookup('Looking up the confirmed transaction…');
+    try {
+      const signature = await settlementSignature(release, offer);
+      if (signature) { setReceipt(signature); setLookup(''); }
+      else setLookup('Transaction history is unavailable. The on-chain record still shows the outcome.');
+    } catch {
+      setLookup('Could not read transaction history. Try again.');
+    }
+  }
   const payout = offer.state === 'Underfilled' ? terms.exitLots / terms.lotsPerSol * ATOMS_PER_USDC : 0n;
   const fill = Number(offer.fillLots) / Number(terms.exitLots);
   return <article className="offer-row">
@@ -350,6 +363,12 @@ function OfferRow({ offer, release, venue, best, action, disabled, expired, onAc
         <span style={{ width: `${fill * 100}%` }} /><i aria-hidden="true" />
       </div>
       <strong>{size(terms.exitLots - offer.fillLots, terms.lotsPerSol)} still open</strong>
+    </div>}
+    {resolved && <div className="wallet-controls">
+      {receipt
+        ? <a className="secondary" href={explorer(release, 'tx', receipt)} target="_blank" rel="noreferrer">View settlement transaction <ArrowUpRight size={14} aria-hidden="true" /></a>
+        : <button className="secondary" type="button" onClick={() => void findReceipt()}>Find settlement transaction</button>}
+      {lookup && <span className="live-caption" role="status">{lookup}</span>}
     </div>}
     {action && <button className="primary" disabled={disabled} onClick={onAction}>{action}</button>}
   </article>;

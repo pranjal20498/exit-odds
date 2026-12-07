@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How Exit Odds works</title>
+<style>
+  html, body { margin: 0; background: #eaf0e5; }
+  #exit-odds-film, canvas { width: 1920px; height: 1080px; }
+</style>
+</head>
+<body>
+<div id="exit-odds-film" data-composition-id="exit-odds-film" data-width="1920" data-height="1080" data-duration="22">
+  <canvas id="film-canvas" width="1920" height="1080" class="clip" data-start="0" data-duration="22" data-track-index="0" aria-label="Animated explanation of Exit Odds"></canvas>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="./frames.js"></script>
+<script>
+  const ctx = document.getElementById('film-canvas').getContext('2d');
+  const playhead = { time: 0 };
+  const timeline = gsap.timeline({ paused: true });
+  drawExitOdds(ctx, 0);
+  timeline.to(playhead, { time: 22, duration: 22, ease: 'none', onUpdate: () => drawExitOdds(ctx, playhead.time) });
+  window.__timelines = { 'exit-odds-film': timeline };
+</script>
+</body>
+</html>
