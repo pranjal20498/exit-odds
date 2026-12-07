@@ -124,7 +124,7 @@ Resources:
             Condition:
               StringEquals:
                 'token.actions.githubusercontent.com:aud': sts.amazonaws.com
-                'token.actions.githubusercontent.com:sub': repo:pranjal20498/exit-odds:environment:aws-testnet
+                'token.actions.githubusercontent.com:sub': repo:pranjal20498@60666427/exit-odds@1488728560:environment:aws-testnet
       Policies:
         - PolicyName: DeployExitOdds
           PolicyDocument:
