@@ -1,0 +1,112 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Deliver verified Exit Odds HTTP releases to the single Lightsail host
+
+Parameters:
+  ArtifactBucket:
+    Type: String
+    AllowedPattern: '[a-z0-9.-]+'
+  GitHubDeployRoleName:
+    Type: String
+    Default: exit-odds-testnet-github
+  ManagedInstanceId:
+    Type: String
+    Default: ''
+    AllowedPattern: '(mi-[a-f0-9]+)?'
+
+Conditions:
+  HostRegistered: !Not [!Equals [!Ref ManagedInstanceId, '']]
+
+Resources:
+  ManagedHostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: exit-odds-native-managed-host
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ssm.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: ReadExitOddsReleases
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactBucket}/artifacts/*.zip
+
+  InstallHttpRelease:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: ExitOdds-InstallHttpRelease
+      DocumentType: Command
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '2.2'
+        description: Install a verified HTTP release while preserving the test ledger and positions
+        parameters:
+          Release:
+            type: String
+            allowedPattern: '^[a-f0-9]{40}$'
+            interpolationType: ENV_VAR
+        mainSteps:
+          - name: DownloadArtifact
+            action: aws:downloadContent
+            inputs:
+              sourceType: S3
+              sourceInfo: !Sub '{"path":"https://s3.${AWS::Region}.${AWS::URLSuffix}/${ArtifactBucket}/artifacts/{{Release}}.zip"}'
+              destinationPath: /var/lib/exit-odds-release/download
+          - name: InstallArtifact
+            action: aws:runShellScript
+            inputs:
+              timeoutSeconds: '120'
+              runCommand:
+                - |-
+                  /usr/bin/bash -se <<'BASH'
+                  set -uo pipefail
+                  umask 022
+                  [[ "$SSM_Release" =~ ^[a-f0-9]{40}$ ]]
+                  releases=/opt/exit-odds/http-releases
+                  current=/opt/exit-odds/http-current
+                  package=/var/lib/exit-odds-release/download/$SSM_Release.zip
+                  install -d "$releases"
+                  previous=$(readlink "$current")
+                  candidate="$releases/$SSM_Release"
+                  staging=$(mktemp -d "$releases/.staging.XXXXXXXX")
+                  trap 'rm -rf -- "$staging"' EXIT
+                  if [[ ! -d "$candidate" ]]; then
+                    unzip -q "$package" -d "$staging/release"
+                    test -r "$staging/release/src/server.mjs"
+                    mv -- "$staging/release" "$candidate"
+                  fi
+                  point_to() {
+                    ln -s "$1" "$staging/current"
+                    mv -Tf "$staging/current" "$current"
+                  }
+                  point_to "$candidate"
+                  if ! systemctl restart exit-odds-api || ! curl --fail --silent --show-error --retry 5 --retry-connrefused --max-time 3 http://127.0.0.1:8787/v1/config >/dev/null; then
+                    point_to "$previous"
+                    systemctl restart exit-odds-api
+                    exit 1
+                  fi
+                  rm -f -- "$package"
+                  BASH
+
+  GitHubReleasePolicy:
+    Type: AWS::IAM::Policy
+    Condition: HostRegistered
+    Properties:
+      PolicyName: PublishExitOddsNativeHttp
+      Roles: [!Ref GitHubDeployRoleName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: ssm:SendCommand
+            Resource:
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${InstallHttpRelease}
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:managed-instance/${ManagedInstanceId}

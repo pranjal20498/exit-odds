@@ -28,12 +28,29 @@ trap 'rm -rf -- "$work_dir"' EXIT
 
 cp "$repo_root"/backend/api/package{,-lock}.json "$work_dir/"
 cp -R "$repo_root/backend/api/src" "$work_dir/"
+printf '%s' "$release_commit" > "$work_dir/release-id"
 (
   cd "$work_dir"
   npm ci --omit=dev
-  zip -qr release.zip package.json src node_modules
+  zip -qr release.zip package.json src node_modules release-id
 )
 aws s3 cp --only-show-errors "$work_dir/release.zip" "s3://$AWS_ARTIFACT_BUCKET/$artifact_key"
+if [[ -n "${AWS_NATIVE_INSTANCE_ID:-}" ]]; then
+  [[ -n "$native_origin" && "$AWS_NATIVE_INSTANCE_ID" =~ ^mi-[a-f0-9]+$ ]]
+  aws ssm send-command --region "$AWS_REGION" --instance-ids "$AWS_NATIVE_INSTANCE_ID" \
+    --document-name ExitOdds-InstallHttpRelease --parameters "Release=$release_commit" --timeout-seconds 180 >/dev/null
+  deployed=''
+  for attempt in {1..30}; do
+    deployed="$(curl --silent --fail --max-time 4 --dump-header - --output /dev/null "$native_origin/healthz" \
+      | awk 'tolower($1) == "x-exit-odds-release:" { sub(/\r$/, "", $2); print $2 }')" || true
+    [[ "$deployed" == "$release_commit" ]] && break
+    sleep 4
+  done
+  if [[ "$deployed" != "$release_commit" ]]; then
+    printf 'The native host did not activate the verified HTTP release.\n' >&2
+    exit 1
+  fi
+fi
 aws cloudformation deploy \
   --region "$AWS_REGION" \
   --template-file "$repo_root/backend/infra/service.yaml" \

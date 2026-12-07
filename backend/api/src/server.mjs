@@ -1,10 +1,16 @@
 import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
 import { handler } from './handler.mjs';
 
 const port = Number(process.env.EXIT_ODDS_API_PORT ?? '8787');
 const origin = process.env.EXIT_ODDS_FRONTEND_ORIGIN ?? 'http://127.0.0.1:5173';
+const release = await readFile(new URL('../release-id', import.meta.url), 'utf8').catch(error => {
+  if (error.code !== 'ENOENT') throw error;
+  return '';
+});
 
 createServer(async (request, response) => {
+  if (/^[a-f0-9]{40}$/.test(release)) response.setHeader('x-exit-odds-release', release);
   response.setHeader('vary', 'Origin');
   if (request.headers.origin === origin) {
     response.setHeader('access-control-allow-origin', origin);
