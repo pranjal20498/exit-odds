@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
+if [ -z "${BASH_VERSION:-}" ]; then exec /usr/bin/bash "$0" "$@"; fi
 set -euo pipefail
 umask 077
 
-: "${EXIT_ODDS_BUNDLE_URL:?}"
 : "${EXIT_ODDS_BUNDLE_SHA256:?}"
 : "${EXIT_ODDS_PUBLIC_HOST:?}"
 : "${EXIT_ODDS_RENDER_ORIGIN:?}"
@@ -13,9 +13,13 @@ export DEBIAN_FRONTEND=noninteractive
 install -d -m 0750 /opt/exit-odds
 work_dir=$(mktemp -d)
 trap 'rm -rf -- "$work_dir"' EXIT
-curl --proto '=https' --fail --silent --show-error --retry 5 --max-time 120 "$EXIT_ODDS_BUNDLE_URL" -o "$work_dir/release.tar.gz"
-printf '%s  %s\n' "$EXIT_ODDS_BUNDLE_SHA256" "$work_dir/release.tar.gz" | sha256sum --check --status
-tar -xf "$work_dir/release.tar.gz" -C /opt/exit-odds
+bundle=${EXIT_ODDS_BUNDLE_PATH:-$work_dir/release.tar.gz}
+if [[ -z "${EXIT_ODDS_BUNDLE_PATH:-}" ]]; then
+  : "${EXIT_ODDS_BUNDLE_URL:?Set EXIT_ODDS_BUNDLE_PATH or EXIT_ODDS_BUNDLE_URL}"
+  curl --proto '=https' --fail --silent --show-error --retry 5 --max-time 120 "$EXIT_ODDS_BUNDLE_URL" -o "$bundle"
+fi
+printf '%s  %s\n' "$EXIT_ODDS_BUNDLE_SHA256" "$bundle" | sha256sum --check --status
+tar -xf "$bundle" -C /opt/exit-odds
 
 apt-get update -q
 apt-get install -qy ca-certificates caddy bzip2 curl
@@ -30,8 +34,9 @@ node_file="node-$node_version-linux-x64.tar.xz"
 )
 mkdir -p /opt/exit-odds/solana
 curl --proto '=https' --fail --silent --show-error --retry 3 \
-  https://github.com/anza-xyz/agave/releases/download/v4.0.0/solana-release-x86_64-unknown-linux-gnu.tar.bz2 \
+  'https://github.com/anza-xyz/agave/releases/download/v4.0.0/solana-release-x86_64-unknown-linux-gnu.tar.bz2?download=1' \
   -o "$work_dir/agave.tar.bz2"
+printf '%s  %s\n' c839ba629d10edd5f99af68807dc25948fce62cd5176b56ad13e23f7562ef4f2 "$work_dir/agave.tar.bz2" | sha256sum --check --status
 tar -xjf "$work_dir/agave.tar.bz2" --strip-components=1 -C /opt/exit-odds/solana
 
 id exitodds >/dev/null 2>&1 || useradd --system --home /var/lib/exit-odds --shell /usr/sbin/nologin exitodds
