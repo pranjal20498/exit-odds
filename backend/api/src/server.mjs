@@ -1,9 +1,11 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { handler } from './handler.mjs';
+import { createHandler } from './handler.mjs';
+import { createPilot } from './pilot.mjs';
 
 const port = Number(process.env.EXIT_ODDS_API_PORT ?? '8787');
 const origin = process.env.EXIT_ODDS_FRONTEND_ORIGIN ?? 'http://127.0.0.1:5173';
+const handler = createHandler({ pilot: createPilot(process.env) });
 const release = await readFile(new URL('../release-id', import.meta.url), 'utf8').catch(error => {
   if (error.code !== 'ENOENT') throw error;
   return '';

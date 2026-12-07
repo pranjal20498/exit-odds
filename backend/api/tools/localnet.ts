@@ -71,6 +71,14 @@ async function launch() {
     if (signer.publicKey.toBase58() !== actor.pubkey) throw new Error('Local signer derivation mismatch.');
     await writeFile(join(keys, `${actor.name}.json`), JSON.stringify([...signer.secretKey]), { mode: 0o600 });
   }
+  const enablePilot = process.env.EXIT_ODDS_ENABLE_PILOT === 'true';
+  if (enablePilot) {
+    const payer = Keypair.fromSeed(sdkLocalnetSeedBytes('payer', exchange.fixture));
+    const payerAccount = exchange.vm.getAccount(address(payer.publicKey.toBase58()));
+    if (!payerAccount.exists) throw new Error('The test mint authority account is missing.');
+    dumps.push(payerAccount);
+    await writeFile(join(keys, 'payer.json'), JSON.stringify([...payer.secretKey]), { mode: 0o600 });
+  }
   const oracle = Keypair.fromSeed(sdkLocalnetSeedBytes('price-oracle', exchange.fixture));
   const oracleAccount = exchange.vm.getAccount(address(oracle.publicKey.toBase58()));
   if (!oracleAccount.exists) throw new Error('The local oracle account is missing.');
@@ -107,6 +115,7 @@ async function launch() {
     EXIT_ODDS_ORDERS_ENABLED: 'true',
     EXIT_ODDS_API_PORT: String(apiPort),
     EXIT_ODDS_FRONTEND_ORIGIN: new URL(frontendOrigin).origin,
+    ...(enablePilot ? { EXIT_ODDS_PILOT_SIGNERS: keys } : {}),
   };
   const writeEnvironment = (name: string, values: Record<string, string>) =>
     writeFile(join(directory, name), Object.entries(values).map(([key, value]) => `export ${key}=${value}`).join('\n') + '\n');

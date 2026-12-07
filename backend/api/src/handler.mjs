@@ -1,6 +1,7 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { createPublicKey, verify } from 'node:crypto';
 import { depthAtFloor, readDepth } from './orderbook.mjs';
+import { PilotError } from './pilot.mjs';
 import {
   getAddressEncoder, getCompiledTransactionMessageDecoder, getTransactionDecoder,
   getTransactionEncoder, isAddress,
@@ -151,7 +152,7 @@ async function boundedJson(response) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export function createHandler({ env = process.env, request = fetch, secretClient } = {}) {
+export function createHandler({ env = process.env, request = fetch, secretClient, pilot } = {}) {
   let upstream;
   let upstreamUntil = 0;
   let verifiedUntil = 0;
@@ -227,14 +228,21 @@ export function createHandler({ env = process.env, request = fetch, secretClient
         let input;
         try { input = JSON.parse(event.body); }
         catch { return json(400, { error: 'Invalid JSON request' }); }
-        accepted = normalizeRpc(input, config);
+        const pilotRequest = config.chain === 'localnet' && pilot?.supports(input?.method) && input.jsonrpc === '2.0'
+          && ['string', 'number'].includes(typeof input.id) && String(input.id).length <= 100
+          && Array.isArray(input.params) && input.params.length <= 4;
+        accepted = pilotRequest ? input : normalizeRpc(input, config);
         if (!accepted) {
           return json(200, { jsonrpc: '2.0', id: input?.id ?? null, error: { code: -32602, message: 'RPC request is outside the supported Exit Odds methods or parameters.' } });
         }
       }
       const url = await rpcUrl();
       await ready(url, config);
-      if (method === 'GET') return json(200, config, 15);
+      if (method === 'GET') return json(200, { ...config, ...(config.chain === 'localnet' && pilot ? { testPilot: true } : {}) }, 15);
+      if (config.chain === 'localnet' && pilot?.supports(accepted.method)) {
+        const result = await pilot.run(accepted.method, accepted.params, config, PHOENIX[config.phoenix]);
+        return json(200, { jsonrpc: '2.0', id: accepted.id, result });
+      }
       if (accepted.method === 'exitOddsOrderBook') {
         if (!book || Date.now() >= book.expires) {
           const pending = readDepth(body => relay(url, body), config, PHOENIX[config.phoenix].program);
@@ -244,7 +252,10 @@ export function createHandler({ env = process.env, request = fetch, secretClient
       }
       const result = await relay(url, accepted);
       return json(200, result);
-    } catch {
+    } catch (error) {
+      if (accepted && error instanceof PilotError) {
+        return json(200, { jsonrpc: '2.0', id: accepted.id, error: { code: -32001, message: error.message } });
+      }
       console.warn(JSON.stringify({ status: 503, route: path, method: accepted?.method ?? method }));
       if (accepted) {
         return json(200, { jsonrpc: '2.0', id: accepted.id, error: { code: -32000, message: 'The Exit Odds network is temporarily unavailable.' } });

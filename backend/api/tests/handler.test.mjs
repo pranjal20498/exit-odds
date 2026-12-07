@@ -14,7 +14,7 @@ const env = {
   EXIT_ODDS_USDC_MINT: mint.toBase58(), EXIT_ODDS_RPC_SECRET_ID: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:rpc',
 };
 
-function service({ genesis = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1', venue = true } = {}) {
+function service({ genesis = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1', venue = true, chain = 'devnet', pilot } = {}) {
   const calls = [];
   const request = async (url, options) => {
     assert.equal(url, 'https://provider.example/private');
@@ -30,7 +30,7 @@ function service({ genesis = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1', venue = true } 
     assert.equal(command.input.SecretId, env.EXIT_ODDS_RPC_SECRET_ID);
     return { SecretString: '{"url":"https://provider.example/private"}' };
   } };
-  const handler = createHandler({ env, request, secretClient });
+  const handler = createHandler({ env: { ...env, EXIT_ODDS_CHAIN: chain }, request, secretClient, pilot });
   const get = rawPath => handler({ rawPath, requestContext: { http: { method: 'GET' } } });
   const rpc = (method, params) => handler({
     rawPath: '/v1/rpc', requestContext: { http: { method: 'POST' } },
@@ -49,6 +49,23 @@ test('checks executable accounts and returns only public configuration', async (
   assert.deepEqual(JSON.parse(response.body), { chain: 'devnet', program: program.toBase58(), market: market.toBase58(), mint: mint.toBase58(), phoenix: 'production' });
   assert.equal((await api.get('/v1/config')).statusCode, 200);
   assert.equal(api.calls.length, 2);
+});
+
+test('exposes self-service orders only when enabled on the isolated network', async () => {
+  const method = 'exitOddsRequestQuotes';
+  const pilot = {
+    supports: input => input === method,
+    async run(input, params) { return { input, params }; },
+  };
+  const args = [payer.publicKey.toBase58(), '59880000', 123, 'signed'];
+  for (const disabled of [service({ pilot }), service({ chain: 'localnet' })]) {
+    assert.equal((await disabled.rpc(method, args)).error.code, -32602);
+    assert.equal(JSON.parse((await disabled.get('/v1/config')).body).testPilot, undefined);
+  }
+  const enabled = service({ chain: 'localnet', pilot });
+  assert.equal(JSON.parse((await enabled.get('/v1/config')).body).testPilot, true);
+  assert.deepEqual((await enabled.rpc(method, args)).result, { input: method, params: args });
+  assert.equal((await enabled.rpc(method, [...args, 'extra'])).error.code, -32602);
 });
 
 test('fails readiness when the Phoenix executable is absent or the cluster is wrong', async () => {

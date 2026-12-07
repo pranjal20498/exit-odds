@@ -58,6 +58,7 @@ if [[ ! -e /var/lib/exit-odds/validator.env ]]; then
   {
     printf 'EXIT_ODDS_VENUE_SEED=%s\n' "$(openssl rand -hex 32)"
     printf 'EXIT_ODDS_NETWORK_DIR=/var/lib/exit-odds/network\n'
+    printf 'EXIT_ODDS_ENABLE_PILOT=true\n'
     printf 'EXIT_ODDS_FRONTEND_ORIGIN=%s\n' "$EXIT_ODDS_RENDER_ORIGIN"
     printf 'EXIT_ODDS_API_PORT=8787\n'
     printf 'RISE_SDK_LOCALNET_ETERNAL_SO=/opt/exit-odds/venue/eternal.so\n'
