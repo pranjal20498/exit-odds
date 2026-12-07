@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +7,10 @@ import { AccountRole, address } from '@solana/kit';
 import {
   Connection, Keypair, PublicKey, Transaction, TransactionInstruction,
 } from '@solana/web3.js';
-import { Side, createMarketConfigBuilder } from '@ellipsis-labs/rise';
+import {
+  FLICKER_PROGRAM_ADDRESS, FLIGHT_PROGRAM_ADDRESS, HAWKEYE_PROGRAM_ADDRESS, SPL_TOKEN_PROGRAM_ADDRESS,
+  Side, createMarketConfigBuilder,
+} from '@ellipsis-labs/rise';
 import {
   SdkLocalnetContext, decodeFixtureInstruction, encodeOraclePriceUpdateData,
   findSdkLocalnetProgramPaths, getSdkLocalnetTransaction,
@@ -23,12 +26,19 @@ async function launch() {
   }
   const rpcPort = Number(process.env.EXIT_ODDS_LOCAL_RPC_PORT ?? '8899');
   if (!Number.isInteger(rpcPort) || rpcPort < 1024 || rpcPort > 65499) throw new Error('Choose a valid local RPC port.');
-  const directory = await mkdtemp(join(tmpdir(), 'exit-odds-localnet-'));
+  const stored = process.env.EXIT_ODDS_NETWORK_DIR;
+  const directory = stored ?? await mkdtemp(join(tmpdir(), 'exit-odds-localnet-'));
   const accounts = join(directory, 'accounts');
   const keys = join(directory, 'local-signers');
-  await mkdir(accounts);
-  await mkdir(keys, { mode: 0o700 });
-  const program = Keypair.generate().publicKey.toBase58();
+  await mkdir(accounts, { recursive: true, mode: 0o700 });
+  await mkdir(keys, { recursive: true, mode: 0o700 });
+  const programPath = join(directory, 'program-address');
+  const program = await readFile(programPath, 'utf8').then(value => address(value.trim())).catch(async error => {
+    if (error?.code !== 'ENOENT') throw error;
+    const value = Keypair.generate().publicKey.toBase58();
+    await writeFile(programPath, value, { mode: 0o600, flag: 'wx' });
+    return address(value);
+  });
   const marketConfig = createMarketConfigBuilder()
     .symbol('SOL').baseLotDecimals(2).tickSizeInQuoteLotsPerBaseLot(100n)
     .fees({ takerFeeMicro: 500, makerFeeMicro: 0 }).openInterestCap(1_000_000n).build();
@@ -47,8 +57,7 @@ async function launch() {
   await exchange.trySend([await exchange.postOnlyOrder(liquidity, 'SOL', Side.Bid, 72, 60)], liquidity);
 
   const protocol = exchange.fixture.programs;
-  const token = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
-  const dumps = [protocol.phoenixEternal, protocol.ember, token, 'F1ightu9cujFYo34k9CabifLrJT8qzfDVM2Q7BqhJn2W']
+  const dumps = [protocol.phoenixEternal, protocol.ember, SPL_TOKEN_PROGRAM_ADDRESS, FLIGHT_PROGRAM_ADDRESS]
     .flatMap(owner => exchange.vm.getProgramAccounts(address(owner)));
   for (const actor of [trader, counterparty, liquidity]) {
     const account = exchange.vm.getAccount(address(actor.pubkey));
@@ -102,9 +111,9 @@ async function launch() {
   process.stdout.write(`Local workspace ${directory}\nFrontend environment ${join(directory, 'frontend.env')}\nAPI environment ${join(directory, 'api.env')}\nLocal-only signer files ${keys}\n`);
   const programs = [
     [protocol.phoenixEternal, paths.phoenixEternal], [protocol.ember, paths.ember],
-    ['RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj', paths.hawkeye],
-    ['F1ightu9cujFYo34k9CabifLrJT8qzfDVM2Q7BqhJn2W', paths.flight],
-    ['FLickryJ5sBSyBRj7sSzMnsP93jvPxEqNKjvG49q9CEU', paths.flicker],
+    [HAWKEYE_PROGRAM_ADDRESS, paths.hawkeye],
+    [FLIGHT_PROGRAM_ADDRESS, paths.flight],
+    [FLICKER_PROGRAM_ADDRESS, paths.flicker],
     [program, programArtifact],
   ];
   const validator = spawn('solana-test-validator', [
@@ -123,7 +132,7 @@ async function launch() {
       try {
         const blockhash = await connection.getLatestBlockhash();
         const tick = encodeOraclePriceUpdateData(
-          1_910_000_000n + sequence++,
+          BigInt(Date.now()) + sequence++,
           [markAndSpotOracleUpdateUsd('SOL', 60), markAndSpotOracleUpdateUsd('BTC', 100_000)],
         );
         const instruction = new TransactionInstruction({

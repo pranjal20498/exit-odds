@@ -20,3 +20,9 @@ node_modules/
 /next-env.d.ts
 
 /frontend/media/how-it-works/.hyperframes/
+
+/.aws/
+/.envrc
+**/local-signers/
+*credentials.json
+*.pem
