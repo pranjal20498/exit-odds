@@ -73,7 +73,9 @@ export type Venue = NativeAccounts & {
 export async function getVenue(release: Release): Promise<Venue> {
   const { connection, program, book, mint, phoenix, config, log } = release;
   const { decodeGlobalConfiguration, decodeOrderbookHeader } = await import('@ellipsis-labs/rise');
-  const [ownInfo, phoenixInfo, configInfo, bookInfo] = await connection.getMultipleAccountsInfo([program, phoenix, config, book]);
+  const [ownInfo, phoenixInfo, configInfo, bookInfo] = await connection.getMultipleAccountsInfo([program, phoenix, config, book], {
+    dataSlice: { offset: 0, length: 8192 },
+  });
   if (!ownInfo?.executable || !phoenixInfo?.executable || !configInfo?.owner.equals(phoenix) || !bookInfo?.owner.equals(phoenix)) {
     throw new Error('Exit Odds and Phoenix SOL perpetuals must both be available on this network.');
   }
@@ -86,7 +88,7 @@ export async function getVenue(release: Release): Promise<Venue> {
     const buffer = new PublicKey(decoded.activeTraderBufferHeaderKey);
     const [mintInfo, arenaHeaders] = await Promise.all([
       getMint(connection, mint, 'confirmed', TOKEN_PROGRAM_ID),
-      connection.getMultipleAccountsInfo([index, buffer]),
+      connection.getMultipleAccountsInfo([index, buffer], { dataSlice: { offset: 0, length: 64 } }),
     ]);
     return [mintInfo, ...arenaHeaders] as const;
   })();

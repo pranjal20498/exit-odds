@@ -23,14 +23,18 @@ export function instruction(ix) {
 export async function loadPilotMarket(connection, config, deployment) {
   const phoenix = key(deployment.program);
   const market = key(config.market);
-  const [globalAccount, marketAccount] = await connection.getMultipleAccountsInfo([key(deployment.config), market]);
+  const [globalAccount, marketAccount] = await connection.getMultipleAccountsInfo([key(deployment.config), market], {
+    dataSlice: { offset: 0, length: 8192 },
+  });
   if (!globalAccount?.owner.equals(phoenix) || !marketAccount?.owner.equals(phoenix)) throw new Error('The test market accounts are unavailable');
   const global = decodeGlobalConfiguration(globalAccount.data);
   const header = decodeOrderbookHeader(marketAccount.data);
   if (String(header.assetSymbol) !== 'SOL' || global.quoteDecimals !== 6 || header.baseLotsDecimals < 0 || header.baseLotsDecimals > 9 || header.tickSizeInQuoteLotsPerBaseLot <= 0n) {
     throw new Error('The isolated SOL market configuration is invalid');
   }
-  const [index, active] = await connection.getMultipleAccountsInfo([key(global.globalTraderIndexHeaderKey), key(global.activeTraderBufferHeaderKey)]);
+  const [index, active] = await connection.getMultipleAccountsInfo([key(global.globalTraderIndexHeaderKey), key(global.activeTraderBufferHeaderKey)], {
+    dataSlice: { offset: 0, length: 64 },
+  });
   if (!index?.owner.equals(phoenix) || !active?.owner.equals(phoenix) || index.data.length < 54 || active.data.length < 54) {
     throw new Error('The Phoenix trader arenas are unavailable');
   }

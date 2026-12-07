@@ -79,7 +79,10 @@ function normalizeRpc(input, config) {
       break;
     case 'getMultipleAccounts':
       if (Array.isArray(params[0]) && params[0].length > 0 && params[0].length <= 32 && params[0].every(publicKey) && params.length <= 2) {
-        normalized = [params[0], { encoding: 'base64', commitment: 'confirmed' }];
+        const length = params[1]?.dataSlice?.length;
+        const dataSlice = params[1]?.dataSlice?.offset === 0 && Number.isInteger(length) && length >= 0 && length <= 8192
+          ? { offset: 0, length } : undefined;
+        normalized = [params[0], { encoding: 'base64', commitment: 'confirmed', ...(dataSlice && { dataSlice }) }];
       }
       break;
     case 'getProgramAccounts': {
