@@ -11,7 +11,7 @@ const phoenix = 'EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih';
 const token = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const env = {
   EXIT_ODDS_CHAIN: 'devnet', EXIT_ODDS_PROGRAM: program.toBase58(), EXIT_ODDS_SOL_MARKET: market.toBase58(),
-  EXIT_ODDS_USDC_MINT: mint.toBase58(), EXIT_ODDS_RPC_SECRET_ARN: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:rpc',
+  EXIT_ODDS_USDC_MINT: mint.toBase58(), EXIT_ODDS_RPC_SECRET_ID: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:rpc',
 };
 
 function service({ genesis = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1', venue = true } = {}) {
@@ -27,7 +27,7 @@ function service({ genesis = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1', venue = true } 
     return new Response(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result }));
   };
   const secretClient = { async send(command) {
-    assert.equal(command.input.SecretId, env.EXIT_ODDS_RPC_SECRET_ARN);
+    assert.equal(command.input.SecretId, env.EXIT_ODDS_RPC_SECRET_ID);
     return { SecretString: '{"url":"https://provider.example/private"}' };
   } };
   const handler = createHandler({ env, request, secretClient });

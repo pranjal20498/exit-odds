@@ -5,11 +5,13 @@ set -euo pipefail
 : "${AWS_ARTIFACT_BUCKET:?Set AWS_ARTIFACT_BUCKET}"
 : "${AWS_CLOUDFORMATION_ROLE_ARN:?Set AWS_CLOUDFORMATION_ROLE_ARN}"
 : "${EXIT_ODDS_FRONTEND_ORIGIN:?Set EXIT_ODDS_FRONTEND_ORIGIN}"
-: "${EXIT_ODDS_RPC_SECRET_ARN:?Set EXIT_ODDS_RPC_SECRET_ARN}"
-: "${EXIT_ODDS_CHAIN:?Set EXIT_ODDS_CHAIN}"
-: "${EXIT_ODDS_PROGRAM:?Set EXIT_ODDS_PROGRAM}"
-: "${EXIT_ODDS_SOL_MARKET:?Set EXIT_ODDS_SOL_MARKET}"
-: "${EXIT_ODDS_USDC_MINT:?Set EXIT_ODDS_USDC_MINT}"
+orders_enabled="${EXIT_ODDS_ORDERS_ENABLED:-false}"
+if [[ "$orders_enabled" == true ]]; then
+  : "${EXIT_ODDS_RPC_SECRET_NAME:?Set EXIT_ODDS_RPC_SECRET_NAME}"
+  : "${EXIT_ODDS_PROGRAM:?Set EXIT_ODDS_PROGRAM}"
+  : "${EXIT_ODDS_SOL_MARKET:?Set EXIT_ODDS_SOL_MARKET}"
+  : "${EXIT_ODDS_USDC_MINT:?Set EXIT_ODDS_USDC_MINT}"
+fi
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 release_commit="${RELEASE_COMMIT:-$(git -C "$repo_root" rev-parse HEAD)}"
@@ -36,13 +38,18 @@ aws cloudformation deploy \
   --no-fail-on-empty-changeset \
   --parameter-overrides \
     "ArtifactBucket=$AWS_ARTIFACT_BUCKET" "ArtifactKey=$artifact_key" "ReleaseId=$release_commit" \
-    "FrontendOrigin=$EXIT_ODDS_FRONTEND_ORIGIN" "RpcSecretArn=$EXIT_ODDS_RPC_SECRET_ARN" \
-    "SolanaChain=$EXIT_ODDS_CHAIN" "PhoenixDeployment=${EXIT_ODDS_PHOENIX:-production}" \
-    "ExitOddsProgram=$EXIT_ODDS_PROGRAM" "SolMarket=$EXIT_ODDS_SOL_MARKET" "UsdcMint=$EXIT_ODDS_USDC_MINT"
+    "FrontendOrigin=$EXIT_ODDS_FRONTEND_ORIGIN" "OrdersEnabled=$orders_enabled" "RpcSecretName=${EXIT_ODDS_RPC_SECRET_NAME:-}" \
+    "SolanaChain=${EXIT_ODDS_CHAIN:-devnet}" "PhoenixDeployment=${EXIT_ODDS_PHOENIX:-production}" \
+    "ExitOddsProgram=${EXIT_ODDS_PROGRAM:-}" "SolMarket=${EXIT_ODDS_SOL_MARKET:-}" "UsdcMint=${EXIT_ODDS_USDC_MINT:-}"
 
 api_url="$(aws cloudformation describe-stacks --region "$AWS_REGION" --stack-name "$stack_name" --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue | [0]" --output text)"
 curl --fail --silent --show-error --retry 4 --max-time 20 "$api_url/healthz"
-curl --fail --silent --show-error --retry 4 --max-time 20 "$api_url/v1/config"
+if [[ "$orders_enabled" == true ]]; then
+  curl --fail --silent --show-error --retry 4 --max-time 20 "$api_url/v1/config"
+else
+  code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "$api_url/v1/config")"
+  [[ "$code" == 503 ]]
+fi
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   printf '\nExit Odds API: %s\n' "$api_url" >> "$GITHUB_STEP_SUMMARY"
 fi

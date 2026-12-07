@@ -13,9 +13,14 @@ Parameters:
   FrontendOrigin:
     Type: String
     AllowedPattern: 'https://[a-zA-Z0-9.-]+'
-  RpcSecretArn:
+  OrdersEnabled:
     Type: String
-    AllowedPattern: 'arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+'
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  RpcSecretName:
+    Type: String
+    Default: ''
+    AllowedPattern: '[a-zA-Z0-9/_+=.@-]*'
   SolanaChain:
     Type: String
     AllowedValues: [devnet, testnet]
@@ -25,13 +30,19 @@ Parameters:
     AllowedValues: [production, beta]
   ExitOddsProgram:
     Type: String
-    AllowedPattern: '[1-9A-HJ-NP-Za-km-z]{32,44}'
+    Default: ''
+    AllowedPattern: '([1-9A-HJ-NP-Za-km-z]{32,44})?'
   SolMarket:
     Type: String
-    AllowedPattern: '[1-9A-HJ-NP-Za-km-z]{32,44}'
+    Default: ''
+    AllowedPattern: '([1-9A-HJ-NP-Za-km-z]{32,44})?'
   UsdcMint:
     Type: String
-    AllowedPattern: '[1-9A-HJ-NP-Za-km-z]{32,44}'
+    Default: ''
+    AllowedPattern: '([1-9A-HJ-NP-Za-km-z]{32,44})?'
+
+Conditions:
+  ChainConfigured: !Equals [!Ref OrdersEnabled, 'true']
 
 Resources:
   ApiLog:
@@ -63,9 +74,12 @@ Resources:
               - Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-api:*'
-              - Effect: Allow
-                Action: secretsmanager:GetSecretValue
-                Resource: !Ref RpcSecretArn
+              - !If
+                - ChainConfigured
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${RpcSecretName}-??????'
+                - !Ref AWS::NoValue
   HttpApi:
     Type: AWS::Serverless::HttpApi
     DependsOn: ApiLog
@@ -101,12 +115,13 @@ Resources:
       AutoPublishCodeSha256: !Ref ReleaseId
       Environment:
         Variables:
+          EXIT_ODDS_ORDERS_ENABLED: !Ref OrdersEnabled
           EXIT_ODDS_CHAIN: !Ref SolanaChain
           EXIT_ODDS_PHOENIX: !Ref PhoenixDeployment
           EXIT_ODDS_PROGRAM: !Ref ExitOddsProgram
           EXIT_ODDS_SOL_MARKET: !Ref SolMarket
           EXIT_ODDS_USDC_MINT: !Ref UsdcMint
-          EXIT_ODDS_RPC_SECRET_ARN: !Ref RpcSecretArn
+          EXIT_ODDS_RPC_SECRET_ID: !Ref RpcSecretName
       Events:
         Health:
           Type: HttpApi

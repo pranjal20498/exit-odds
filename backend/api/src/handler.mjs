@@ -138,9 +138,9 @@ export function createHandler({ env = process.env, request = fetch, secretClient
   async function rpcUrl() {
     if (upstream && Date.now() < upstreamUntil) return upstream;
     let value = env.EXIT_ODDS_RPC_URL;
-    if (env.EXIT_ODDS_RPC_SECRET_ARN) {
+    if (env.EXIT_ODDS_RPC_SECRET_ID) {
       secretClient ??= new SecretsManagerClient({ maxAttempts: 2 });
-      const result = await secretClient.send(new GetSecretValueCommand({ SecretId: env.EXIT_ODDS_RPC_SECRET_ARN }));
+      const result = await secretClient.send(new GetSecretValueCommand({ SecretId: env.EXIT_ODDS_RPC_SECRET_ID }));
       value = result.SecretString;
       if (value?.startsWith('{')) value = JSON.parse(value).url;
     }
@@ -191,6 +191,9 @@ export function createHandler({ env = process.env, request = fetch, secretClient
     if (method === 'GET' && path === '/healthz') return json(200, { status: 'ok' });
     if (!((method === 'GET' && path === '/v1/config') || (method === 'POST' && path === '/v1/rpc'))) {
       return json(404, { error: 'Route not found' });
+    }
+    if (env.EXIT_ODDS_ORDERS_ENABLED === 'false') {
+      return json(503, { error: 'Funded orders will open when a Phoenix SOL market is available on this test network.' });
     }
     let accepted;
     try {
