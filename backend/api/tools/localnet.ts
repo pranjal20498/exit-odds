@@ -130,11 +130,14 @@ async function launch() {
     [program, programArtifact],
   ];
   const validator = spawn('solana-test-validator', [
-    '--quiet', '--limit-ledger-size', '10000', '--ledger', join(directory, 'ledger'), '--account-dir', accounts,
+    '--quiet', '--limit-ledger-size', '120000', '--ledger', join(directory, 'ledger'), '--account-dir', accounts,
     '--rpc-port', String(rpcPort), '--faucet-port', String(rpcPort + 2),
     '--gossip-port', String(rpcPort + 3), '--dynamic-port-range', `${rpcPort + 3}-${rpcPort + 50}`,
     ...programs.flatMap(([id, path]) => ['--upgradeable-program', id, path, 'none']),
-  ], { stdio: 'inherit' });
+  ], {
+    stdio: 'inherit',
+    env: { ...process.env, RUST_LOG: process.env.RUST_LOG ?? 'warn' },
+  });
   const connection = new Connection(rpcUrl, 'confirmed');
   let stopped = false;
   let reportedReady = false;
@@ -159,10 +162,18 @@ async function launch() {
         });
         const transaction = new Transaction({ ...blockhash, feePayer: oracle.publicKey }).add(instruction);
         transaction.sign(oracle);
-        await connection.sendRawTransaction(transaction.serialize(), { maxRetries: 1, preflightCommitment: 'confirmed' });
+        const signature = await connection.sendRawTransaction(transaction.serialize(), { maxRetries: 1, preflightCommitment: 'confirmed' });
         if (!reportedReady) {
-          process.stdout.write('Phoenix SOL market ready on the local validator.\n');
-          reportedReady = true;
+          for (let attempt = 0; attempt < 8 && !stopped; attempt++) {
+            const { value: [status] } = await connection.getSignatureStatuses([signature]);
+            if (status?.err) throw new Error('The validator rejected the Phoenix oracle update.');
+            if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') {
+              reportedReady = true;
+              process.stdout.write('Phoenix SOL market ready on the local validator.\n');
+              break;
+            }
+            await new Promise(resolve => setTimeout(resolve, 500));
+          }
         }
       } catch (error) {
         if (reportedReady || ++retries % 10 === 0) process.stderr.write(`Oracle update failed: ${error instanceof Error ? error.message : String(error)}\n`);
