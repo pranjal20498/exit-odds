@@ -1,9 +1,14 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
-import { ComputeBudgetProgram, PublicKey, Transaction } from '@solana/web3.js';
+import { createPublicKey, verify } from 'node:crypto';
+import {
+  getAddressEncoder, getCompiledTransactionMessageDecoder, getTransactionDecoder,
+  getTransactionEncoder, isAddress,
+} from '@solana/kit';
 
 const TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const ASSOCIATED_TOKEN = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
-const COMPUTE = ComputeBudgetProgram.programId.toBase58();
+const COMPUTE = 'ComputeBudget111111111111111111111111111111';
+const ED25519_SPKI = Buffer.from('302a300506032b6570032100', 'hex');
 const MAX_BODY = 16_384;
 const MAX_RESPONSE = 16 * 1024 * 1024;
 const OFFER_BYTES = 306;
@@ -13,11 +18,7 @@ const PHOENIX = {
   beta: { program: 'phDEVv4w6BcfkLrLNeXr8HhhgQxnxziVGXpGPcaadMf', config: '3CkM38UaZW6nyTJku4ABE5jjS5AComQErrkd55LGTfxa' },
 };
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const publicKey = value => {
-  if (typeof value !== 'string' || value.length > 44) return false;
-  try { return new PublicKey(value).toBase58() === value; }
-  catch { return false; }
-};
+const publicKey = value => typeof value === 'string' && value.length <= 44 && isAddress(value);
 const signature = value => typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(value);
 
 function publicConfig(env) {
@@ -34,13 +35,29 @@ function isSignedExitTransaction(encoded, program) {
   try {
     const bytes = Buffer.from(encoded, 'base64');
     if (bytes.length > 1232 || bytes.toString('base64') !== encoded) return false;
-    const transaction = Transaction.from(bytes);
-    const exit = transaction.instructions.filter(ix => ix.programId.toBase58() === program);
-    if (exit.length !== 1 || !transaction.verifySignatures()) return false;
+    const transaction = getTransactionDecoder().decode(bytes);
+    if (!Buffer.from(getTransactionEncoder().encode(transaction)).equals(bytes)) return false;
+    const message = getCompiledTransactionMessageDecoder().decode(transaction.messageBytes);
+    if (message.version !== 'legacy' || message.header.numSignerAccounts === 0) return false;
+    const programFor = instruction => message.staticAccounts[instruction.programAddressIndex];
+    const exit = message.instructions.filter(ix => programFor(ix) === program);
+    if (exit.length !== 1 || !exit[0].data) return false;
     const tag = exit[0].data[0];
     if (exit[0].data.length !== [193, 2, 2, 1][tag]) return false;
     const permitted = new Set([program, COMPUTE, ...(tag === 0 ? [ASSOCIATED_TOKEN] : [])]);
-    return transaction.instructions.every(ix => permitted.has(ix.programId.toBase58()));
+    if (!message.instructions.every(ix => permitted.has(programFor(ix)))) return false;
+
+    const signers = message.staticAccounts.slice(0, message.header.numSignerAccounts);
+    return signers.every(address => {
+      const signature = transaction.signatures[address];
+      if (!signature) return false;
+      const key = createPublicKey({
+        key: Buffer.concat([ED25519_SPKI, Buffer.from(getAddressEncoder().encode(address))]),
+        type: 'spki',
+        format: 'der',
+      });
+      return verify(null, transaction.messageBytes, key, signature);
+    });
   } catch {
     return false;
   }
