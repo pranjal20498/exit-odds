@@ -1,0 +1,148 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Exit Odds order transport and network checks
+Parameters:
+  ArtifactBucket:
+    Type: String
+  ArtifactKey:
+    Type: String
+    AllowedPattern: 'artifacts/[a-f0-9]{40}\.zip'
+  ReleaseId:
+    Type: String
+    AllowedPattern: '[a-f0-9]{40}'
+  FrontendOrigin:
+    Type: String
+    AllowedPattern: 'https://[a-zA-Z0-9.-]+'
+  RpcSecretArn:
+    Type: String
+    AllowedPattern: 'arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+'
+  SolanaChain:
+    Type: String
+    AllowedValues: [devnet, testnet]
+  PhoenixDeployment:
+    Type: String
+    Default: production
+    AllowedValues: [production, beta]
+  ExitOddsProgram:
+    Type: String
+    AllowedPattern: '[1-9A-HJ-NP-Za-km-z]{32,44}'
+  SolMarket:
+    Type: String
+    AllowedPattern: '[1-9A-HJ-NP-Za-km-z]{32,44}'
+  UsdcMint:
+    Type: String
+    AllowedPattern: '[1-9A-HJ-NP-Za-km-z]{32,44}'
+
+Resources:
+  ApiLog:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/apigateway/${AWS::StackName}
+      RetentionInDays: 14
+  FunctionLog:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-api
+      RetentionInDays: 14
+  RuntimeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub ${AWS::StackName}-api-runtime
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ApiRuntime
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-api:*'
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref RpcSecretArn
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    DependsOn: ApiLog
+    Properties:
+      StageName: '$default'
+      CorsConfiguration:
+        AllowOrigins: [!Ref FrontendOrigin]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type, solana-client]
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 40
+        ThrottlingRateLimit: 20
+      AccessLogSettings:
+        DestinationArn: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/apigateway/${AWS::StackName}'
+        Format: '{"requestId":"$context.requestId","route":"$context.routeKey","status":"$context.status","latency":"$context.responseLatency"}'
+  Api:
+    Type: AWS::Serverless::Function
+    DependsOn: FunctionLog
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-api
+      Handler: src/handler.handler
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      ReservedConcurrentExecutions: 12
+      MemorySize: 512
+      Timeout: 20
+      Role: !GetAtt RuntimeRole.Arn
+      CodeUri:
+        Bucket: !Ref ArtifactBucket
+        Key: !Ref ArtifactKey
+      AutoPublishAlias: live
+      AutoPublishCodeSha256: !Ref ReleaseId
+      Environment:
+        Variables:
+          EXIT_ODDS_CHAIN: !Ref SolanaChain
+          EXIT_ODDS_PHOENIX: !Ref PhoenixDeployment
+          EXIT_ODDS_PROGRAM: !Ref ExitOddsProgram
+          EXIT_ODDS_SOL_MARKET: !Ref SolMarket
+          EXIT_ODDS_USDC_MINT: !Ref UsdcMint
+          EXIT_ODDS_RPC_SECRET_ARN: !Ref RpcSecretArn
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /healthz
+            Method: GET
+        Config:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/config
+            Method: GET
+        Rpc:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /v1/rpc
+            Method: POST
+  FunctionErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-invocation-errors
+      AlarmDescription: Exit Odds API invocation errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Api
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}

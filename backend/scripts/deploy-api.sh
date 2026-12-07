@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${AWS_REGION:?Set AWS_REGION}"
+: "${AWS_ARTIFACT_BUCKET:?Set AWS_ARTIFACT_BUCKET}"
+: "${AWS_CLOUDFORMATION_ROLE_ARN:?Set AWS_CLOUDFORMATION_ROLE_ARN}"
+: "${EXIT_ODDS_FRONTEND_ORIGIN:?Set EXIT_ODDS_FRONTEND_ORIGIN}"
+: "${EXIT_ODDS_RPC_SECRET_ARN:?Set EXIT_ODDS_RPC_SECRET_ARN}"
+: "${EXIT_ODDS_CHAIN:?Set EXIT_ODDS_CHAIN}"
+: "${EXIT_ODDS_PROGRAM:?Set EXIT_ODDS_PROGRAM}"
+: "${EXIT_ODDS_SOL_MARKET:?Set EXIT_ODDS_SOL_MARKET}"
+: "${EXIT_ODDS_USDC_MINT:?Set EXIT_ODDS_USDC_MINT}"
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+release_commit="${RELEASE_COMMIT:-$(git -C "$repo_root" rev-parse HEAD)}"
+[[ "$release_commit" =~ ^[a-f0-9]{40}$ ]]
+stack_name="${AWS_SERVICE_STACK:-exit-odds-testnet}"
+artifact_key="artifacts/$release_commit.zip"
+work_dir="$(mktemp -d)"
+trap 'rm -rf -- "$work_dir"' EXIT
+
+cp "$repo_root"/backend/api/package{,-lock}.json "$work_dir/"
+cp -R "$repo_root/backend/api/src" "$work_dir/"
+(
+  cd "$work_dir"
+  npm ci --omit=dev
+  zip -qr release.zip package.json src node_modules
+)
+aws s3 cp --only-show-errors "$work_dir/release.zip" "s3://$AWS_ARTIFACT_BUCKET/$artifact_key"
+aws cloudformation deploy \
+  --region "$AWS_REGION" \
+  --template-file "$repo_root/backend/infra/service.yaml" \
+  --stack-name "$stack_name" \
+  --role-arn "$AWS_CLOUDFORMATION_ROLE_ARN" \
+  --capabilities CAPABILITY_NAMED_IAM CAPABILITY_AUTO_EXPAND \
+  --no-fail-on-empty-changeset \
+  --parameter-overrides \
+    "ArtifactBucket=$AWS_ARTIFACT_BUCKET" "ArtifactKey=$artifact_key" "ReleaseId=$release_commit" \
+    "FrontendOrigin=$EXIT_ODDS_FRONTEND_ORIGIN" "RpcSecretArn=$EXIT_ODDS_RPC_SECRET_ARN" \
+    "SolanaChain=$EXIT_ODDS_CHAIN" "PhoenixDeployment=${EXIT_ODDS_PHOENIX:-production}" \
+    "ExitOddsProgram=$EXIT_ODDS_PROGRAM" "SolMarket=$EXIT_ODDS_SOL_MARKET" "UsdcMint=$EXIT_ODDS_USDC_MINT"
+
+api_url="$(aws cloudformation describe-stacks --region "$AWS_REGION" --stack-name "$stack_name" --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue | [0]" --output text)"
+curl --fail --silent --show-error --retry 4 --max-time 20 "$api_url/healthz"
+curl --fail --silent --show-error --retry 4 --max-time 20 "$api_url/v1/config"
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  printf '\nExit Odds API: %s\n' "$api_url" >> "$GITHUB_STEP_SUMMARY"
+fi
