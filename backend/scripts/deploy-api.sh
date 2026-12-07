@@ -38,7 +38,8 @@ aws s3 cp --only-show-errors "$work_dir/release.zip" "s3://$AWS_ARTIFACT_BUCKET/
 if [[ -n "${AWS_NATIVE_INSTANCE_ID:-}" ]]; then
   [[ -n "$native_origin" && "$AWS_NATIVE_INSTANCE_ID" =~ ^mi-[a-f0-9]+$ ]]
   aws ssm send-command --region "$AWS_REGION" --instance-ids "$AWS_NATIVE_INSTANCE_ID" \
-    --document-name ExitOdds-InstallHttpRelease --parameters "Release=$release_commit" --timeout-seconds 180 >/dev/null
+    --document-name ExitOdds-InstallHttpRelease --document-version '$LATEST' \
+    --parameters "Release=$release_commit" --timeout-seconds 180 >/dev/null
   deployed=''
   for attempt in {1..30}; do
     deployed="$(curl --silent --fail --max-time 4 --dump-header - --output /dev/null "$native_origin/healthz" \

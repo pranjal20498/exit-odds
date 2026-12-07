@@ -59,7 +59,7 @@ Resources:
             inputs:
               sourceType: S3
               sourceInfo: !Sub '{"path":"https://s3.${AWS::Region}.${AWS::URLSuffix}/${ArtifactBucket}/artifacts/{{Release}}.zip"}'
-              destinationPath: /var/lib/exit-odds-release/download
+              destinationPath: /var/lib/exit-odds-release/{{Release}}.zip
           - name: InstallArtifact
             action: aws:runShellScript
             inputs:
@@ -72,7 +72,7 @@ Resources:
                   [[ "$SSM_Release" =~ ^[a-f0-9]{40}$ ]]
                   releases=/opt/exit-odds/http-releases
                   current=/opt/exit-odds/http-current
-                  package=/var/lib/exit-odds-release/download/$SSM_Release.zip
+                  package=/var/lib/exit-odds-release/$SSM_Release.zip
                   install -d "$releases"
                   previous=$(readlink "$current")
                   candidate="$releases/$SSM_Release"
@@ -81,6 +81,7 @@ Resources:
                   if [[ ! -d "$candidate" ]]; then
                     unzip -q "$package" -d "$staging/release"
                     test -r "$staging/release/src/server.mjs"
+                    test "$(cat "$staging/release/release-id")" = "$SSM_Release"
                     mv -- "$staging/release" "$candidate"
                   fi
                   point_to() {
