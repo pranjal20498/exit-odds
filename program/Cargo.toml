@@ -1,0 +1,27 @@
+[package]
+name = "exit-odds-program"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+borsh = { version = "1.7", features = ["derive"] }
+phoenix-rise-accounts = "=0.19.0"
+phoenix-rise-ix = { version = "=0.19.0", features = ["cpi"] }
+pinocchio = "0.9.3"
+pinocchio-system = "0.3"
+pinocchio-token = "0.4"
+pinocchio-pubkey = "0.3"
+solana-pubkey = "4.2"
+indexmap = "=2.14.2"
+proc-macro-crate = "=3.4.0"
+toml_parser = "=1.0.6"
+zeroize = "=1.8.2"
+
+[lints.rust.unexpected_cfgs]
+check-cfg = ['cfg(target_os, values("solana"))']
+level = "warn"
