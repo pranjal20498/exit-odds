@@ -153,10 +153,8 @@ export async function isFunded(release: Release, offer: Offer) {
 }
 
 export function explorer(release: Release, type: 'tx' | 'address', value: string) {
-  const cluster = release.chain === 'localnet'
-    ? `cluster=custom&customUrl=${encodeURIComponent(release.connection.rpcEndpoint)}`
-    : `cluster=${release.chain}`;
-  return `https://explorer.solana.com/${type}/${value}?${cluster}`;
+  if (release.chain === 'localnet') return `/app?${new URLSearchParams({ record: type, id: value })}`;
+  return `https://explorer.solana.com/${type}/${encodeURIComponent(value)}?cluster=${release.chain}`;
 }
 
 export function traderAddress(venue: Venue, wallet: PublicKey, index: number, subaccount: number) {

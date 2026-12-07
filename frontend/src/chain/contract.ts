@@ -169,9 +169,13 @@ export function parseDecimal(input: string, precision: number) {
 }
 
 export function priceTicks(price: string, lotsPerSol: bigint, tickSize: bigint) {
-  const numerator = parseDecimal(price, 6) * lotsPerSol;
-  if (numerator === 0n || numerator % tickSize !== 0n) {
+  const atoms = parseDecimal(price, 6);
+  const atomsPerTick = lotsPerSol * tickSize;
+  if (atoms === 0n || atomsPerTick <= 0n || atoms % atomsPerTick !== 0n) {
     throw new Error('Choose a price aligned to the Phoenix SOL tick size.');
   }
-  return numerator / tickSize;
+  return atoms / atomsPerTick;
 }
+
+export const priceUsd = (ticks: bigint, lotsPerSol: bigint, tickSize: bigint) =>
+  Number(ticks * lotsPerSol * tickSize) / Number(ATOMS_PER_USDC);

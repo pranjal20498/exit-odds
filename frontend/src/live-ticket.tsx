@@ -5,7 +5,7 @@ import { PublicKey, type TransactionInstruction } from '@solana/web3.js';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ATOMS_PER_USDC, WINDOW_SECONDS, fundInstructions, orderInstructions, parseDecimal,
-  priceTicks, reclaimInstruction, type Offer, type Terms,
+  priceTicks, priceUsd, reclaimInstruction, type Offer, type Terms,
 } from './chain/contract';
 import { configuration, explorer, getVenue, isFunded, readOffers, settlementSignature, traderAddress, type Release, type Venue } from './chain/venue';
 import { canSign, connect, signAndSend, watchWallet, type Session } from './chain/wallet';
@@ -15,7 +15,13 @@ const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 }
 const cash = (atoms: bigint) => `${numberFormat.format(Number(atoms) / 1e6)} USDC`;
 const size = (lots: bigint, scale: bigint) => `${numberFormat.format(Number(lots) / Number(scale))} SOL`;
 const time = (seconds: number) => new Date(seconds * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' });
-const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+function errorText(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/custom program error: 0x3001\b/i.test(message)) {
+    return 'The Phoenix mark price is stale. Refresh the quote after the price feed updates.';
+  }
+  return message.split(/\s*Logs:\s*\[/, 1)[0];
+}
 
 function localDate(iso: string) {
   const date = new Date(iso);
@@ -64,7 +70,7 @@ function onChainTerms(fields: FormData, venue: Venue): Terms {
   };
 }
 
-export default function LiveTicket() {
+export default function LiveTicket({ minKeep, setMinKeep }: { minKeep: string; setMinKeep: (value: string) => void }) {
   const [release, setRelease] = useState<Release | null>();
   const [setupError, setSetupError] = useState('');
   const [setupAttempt, setSetupAttempt] = useState(0);
@@ -87,8 +93,8 @@ export default function LiveTicket() {
   const [mode, setMode] = useState<'exits' | 'fund'>('exits');
   const [request, setRequest] = useState<Record<string, string> | null>(null);
   const [receiptLink, setReceiptLink] = useState('');
+  const [requestError, setRequestError] = useState('');
   const [tick, setTick] = useState(0);
-  const [minKeep, setMinKeep] = useState('');
   const requestId = useRef(0);
   const inFlight = useRef(false);
   const address = session?.account.address;
@@ -179,12 +185,27 @@ export default function LiveTicket() {
 
   function createLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!address) return;
+    if (!address || !book) return;
     const fields = new FormData(event.currentTarget);
-    const url = new URL(window.location.href);
+    setReceiptLink('');
+    setRequestError('');
+    const expiry = new Date(String(fields.get('expiry')));
+    const start = new Date(String(fields.get('starts')));
+    if (!(expiry.getTime() > book.now * 1000 && expiry.getTime() <= start.getTime())) {
+      setRequestError('Choose a future quote expiration at or before the start of the exit window.');
+      return;
+    }
+    try {
+      priceTicks(String(fields.get('floor')), book.venue.lotsPerSol, book.venue.tickSize);
+      const reference = String(fields.get('reference'));
+      if (reference) priceTicks(reference, book.venue.lotsPerSol, book.venue.tickSize);
+    } catch (error) {
+      setRequestError(errorText(error));
+      return;
+    }
+    const url = new URL('/app', window.location.origin);
     const random = crypto.getRandomValues(new Uint32Array(4));
     const nonce = random.reduce((value, word) => (value << 32n) | BigInt(word), 0n);
-    url.search = '';
     url.hash = 'orders';
     url.searchParams.set('intent', 'sol');
     url.searchParams.set('trader', address);
@@ -222,8 +243,8 @@ export default function LiveTicket() {
   return (
     <section id="orders" className="panel ticket live-panel" aria-labelledby="orders-title">
       <div className="panel-head">
-        <div><h2 id="orders-title">Funded orders</h2><p>Sign through your Solana wallet to lock or exercise a claim.</p></div>
-        <span className="long">{release.chain}</span>
+        <div><h2 id="orders-title">Funded orders</h2><p>Connect your Solana wallet to find, fund, or exercise a claim.</p></div>
+        <span className="long">{release.chain === 'localnet' ? 'Isolated test network' : release.chain}</span>
       </div>
       <div className="wallet-controls">
         {session && address ? <>
@@ -231,9 +252,12 @@ export default function LiveTicket() {
           <button className="secondary" disabled={busy} onClick={() => { setSession(undefined); setBook(undefined); setActionError(''); setSignature(''); }}>Disconnect</button>
           <button className="secondary icon-button" disabled={busy} onClick={() => void refresh()} aria-label="Refresh funded orders"><RefreshCw size={16} /></button>
         </> : wallets.length ? <>
-          <label>Wallet <select value={walletIndex} onChange={event => setWalletIndex(Number(event.target.value))}>
-            {wallets.map((wallet, index) => <option key={`${wallet.name}-${index}`} value={index}>{wallet.name}</option>)}
-          </select></label>
+          <div className="wallet-select">
+            <label htmlFor="signing-wallet">Wallet</label>
+            <select id="signing-wallet" value={walletIndex} onChange={event => setWalletIndex(Number(event.target.value))}>
+              {wallets.map((wallet, index) => <option key={`${wallet.name}-${index}`} value={index}>{wallet.name}</option>)}
+            </select>
+          </div>
           <button className="secondary" disabled={busy} onClick={() => void perform(async () => setSession(await connect(wallets[walletIndex] ?? wallets[0])))}>Connect wallet</button>
         </> : <p className="live-caption">Open this page with a Solana Wallet Standard extension to connect.</p>}
       </div>
@@ -247,7 +271,7 @@ export default function LiveTicket() {
           <button type="button" className="secondary" aria-pressed={mode === 'fund'} onClick={() => setMode('fund')}>Fund a quote</button>
         </div>
         {mode === 'exits' ? <>
-          <label className="minimum">Minimum to keep <input type="number" min="1" max="100" step="1" placeholder="Any size" value={minKeep} onChange={event => setMinKeep(event.target.value)} /></label>
+          <label className="minimum">Minimum to keep (SOL) <input type="number" min="1" max="100" step="1" placeholder="Any size" value={minKeep} onChange={event => setMinKeep(event.target.value)} /></label>
           {groups.size === 0 && <p className="live-caption">No funded quote for your selected size.</p>}
           {[...groups.entries()].map(([group, items]) => {
             const sorted = [...items].sort((a, b) => {
@@ -277,8 +301,9 @@ export default function LiveTicket() {
             <summary>Request funded quotes</summary>
             <form onSubmit={createLink}>
               <NativeFields />
-              <button className="secondary" type="submit">Create shareable intent</button>
+              <button className="secondary" type="submit">Create quote request link</button>
             </form>
+            {requestError && <p className="feedback" role="alert">{requestError}</p>}
             {receiptLink && <label className="share-link">Quote request link <input type="url" readOnly value={receiptLink} onFocus={event => event.currentTarget.select()} /></label>}
           </details>
         </> : <>
@@ -323,7 +348,7 @@ function OfferRow({ offer, release, venue, best, action, disabled, expired, onAc
   offer: Offer; release: Release; venue: Venue; best?: boolean; action?: string; disabled?: boolean; expired?: boolean; onAction: () => void;
 }) {
   const terms = offer.terms;
-  const limit = (ticks: bigint) => `$${numberFormat.format(Number(ticks * venue.tickSize) / Number(venue.lotsPerSol) / 1e6)}`;
+  const limit = (ticks: bigint) => `$${numberFormat.format(priceUsd(ticks, venue.lotsPerSol, venue.tickSize))}`;
   const settled = offer.state === 'Filled' || offer.state === 'Underfilled';
   const resolved = settled || offer.state === 'Expired' || offer.state === 'Unclaimed';
   const [receipt, setReceipt] = useState('');
