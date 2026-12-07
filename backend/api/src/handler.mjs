@@ -1,5 +1,6 @@
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { createPublicKey, verify } from 'node:crypto';
+import { depthAtFloor, readDepth } from './orderbook.mjs';
 import {
   getAddressEncoder, getCompiledTransactionMessageDecoder, getTransactionDecoder,
   getTransactionEncoder, isAddress,
@@ -69,6 +70,9 @@ function normalizeRpc(input, config) {
   const params = input.params ?? [];
   let normalized;
   switch (input.method) {
+    case 'exitOddsOrderBook':
+      if (params.length === 1 && typeof params[0] === 'string' && /^[1-9]\d{0,15}$/.test(params[0])) normalized = params;
+      break;
     case 'getAccountInfo':
       if (publicKey(params[0]) && params.length <= 2) normalized = [params[0], { encoding: 'base64', commitment: 'confirmed' }];
       break;
@@ -152,6 +156,7 @@ export function createHandler({ env = process.env, request = fetch, secretClient
   let upstreamUntil = 0;
   let verifiedUntil = 0;
   let verifying;
+  let book;
   async function rpcUrl() {
     if (upstream && Date.now() < upstreamUntil) return upstream;
     let value = env.EXIT_ODDS_RPC_URL;
@@ -230,6 +235,13 @@ export function createHandler({ env = process.env, request = fetch, secretClient
       const url = await rpcUrl();
       await ready(url, config);
       if (method === 'GET') return json(200, config, 15);
+      if (accepted.method === 'exitOddsOrderBook') {
+        if (!book || Date.now() >= book.expires) {
+          const pending = readDepth(body => relay(url, body), config, PHOENIX[config.phoenix].program);
+          book = { expires: Date.now() + 3000, pending };
+        }
+        return json(200, { jsonrpc: '2.0', id: accepted.id, result: depthAtFloor(await book.pending, BigInt(accepted.params[0])) });
+      }
       const result = await relay(url, accepted);
       return json(200, result);
     } catch {

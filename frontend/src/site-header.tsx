@@ -12,7 +12,7 @@ export function SiteHeader({ workspace = false }: { workspace?: boolean }) {
         <Wordmark />
         {workspace ? <>
           <nav aria-label="Workspace">
-            <a href="/app#ticket">Exit ticket</a><a href="/app#fill">Fill calculator</a><a href="/app#orders">Funded orders</a>
+            <a href="/app#ticket">Exit ticket</a><a href="/app#book">Live book</a><a href="/app#orders">Funded orders</a>
           </nav>
           <span className="market topbar-market">SOL–PERP</span>
         </> : <>

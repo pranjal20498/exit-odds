@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { ArrowDown, Clock3, LockKeyhole } from 'lucide-react';
 import FillBook from './fill-book';
+import LiveDepth from './live-depth';
 import { SiteHeader } from './site-header';
 import { compareCost, dollars, quotes, sellFloorCents, startingPosition } from './ticket';
 
@@ -10,6 +11,7 @@ const preferred = [...quotes].sort((a, b) => compareCost(a) - compareCost(b) || 
 export default function App() {
   const [keep, setKeep] = useState<number>(preferred.keep);
   const [minimumKeep, setMinimumKeep] = useState('');
+  const [floor, setFloor] = useState('59.88');
   const quote = quotes.find(item => item.keep === keep) ?? preferred;
   const trim = startingPosition - keep;
 
@@ -50,7 +52,7 @@ export default function App() {
             </dl>
             <a className="primary" href="#orders" onClick={() => setMinimumKeep(String(keep))}>Find offers for {keep} SOL or more <ArrowDown size={17} aria-hidden="true" /></a>
           </section>
-          <FillBook keep={keep} />
+          <LiveDepth floor={floor} setFloor={setFloor} />
         </div>
 
         <section className="sequence" aria-labelledby="sequence-title">
@@ -61,6 +63,7 @@ export default function App() {
         <Suspense fallback={<section id="orders" className="panel ticket live-panel" aria-busy="true"><h2>Funded orders</h2></section>}>
           <LiveTicket minKeep={minimumKeep} setMinKeep={setMinimumKeep} />
         </Suspense>
+        <details className="example-fill" id="fill"><summary>Compare example fills</summary><FillBook keep={keep} preview /></details>
       </main>
     </>
   );

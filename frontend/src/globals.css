@@ -210,3 +210,18 @@ legend { font-size: 13px; font-weight: 650; margin-bottom: 8px; padding: 0; }
 @media (max-width: 430px) {
   .record-balances dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
+
+.depth-floor { display: flex; align-items: center; gap: 10px; margin-block: 16px; color: var(--dark-muted); font-size: 14px; }
+.depth-floor input { max-width: 110px; min-height: 44px; padding: 6px 8px; border: 1px solid var(--dark-line); border-radius: 5px; background: var(--dark-raised); color: var(--surface); font: 13px var(--mono); }
+.depth-grids { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+.depth-side { width: 100%; border-collapse: collapse; font: 12px var(--mono); text-align: left; }
+.depth-side caption { text-align: start; color: var(--inverse-accent); font-weight: 650; margin-bottom: 8px; }
+.depth-side th, .depth-side td { padding: 5px 6px 5px 0; border-bottom: 1px solid var(--dark-line); }
+.depth-side th { color: var(--dark-muted); font-weight: 450; }
+.depth-side th:last-child, .depth-side td:last-child { text-align: right; }
+.depth-status { color: var(--dark-muted); font-size: 13px; margin-top: 14px; }
+.result .depth-slot { font-size: clamp(18px, 2.5vw, 24px); }
+.example-fill { margin-top: 26px; }
+.example-fill > summary { color: var(--accent); font-weight: 650; padding-block: 10px; }
+.example-fill .fill { margin-top: 10px; max-width: 640px; }
+@media (max-width: 390px) { .depth-side { font-size: 11px; } .depth-grids { gap: 8px; } }
