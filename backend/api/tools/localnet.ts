@@ -3,13 +3,14 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { address } from '@solana/kit';
+import { AccountRole, address } from '@solana/kit';
 import {
   Connection, Keypair, PublicKey, Transaction, TransactionInstruction,
 } from '@solana/web3.js';
 import { Side, createMarketConfigBuilder } from '@ellipsis-labs/rise';
 import {
-  SdkLocalnetContext, encodeOraclePriceUpdateData, findSdkLocalnetProgramPaths,
+  SdkLocalnetContext, decodeFixtureInstruction, encodeOraclePriceUpdateData,
+  findSdkLocalnetProgramPaths, getSdkLocalnetTransaction,
   markAndSpotOracleUpdateUsd, sdkLocalnetSeedBytes,
 } from '@ellipsis-labs/rise/litesvm';
 
@@ -61,7 +62,10 @@ async function launch() {
   const oracleAccount = exchange.vm.getAccount(address(oracle.publicKey.toBase58()));
   if (!oracleAccount.exists) throw new Error('The local oracle account is missing.');
   dumps.push(oracleAccount);
-  const oracleUpdate = exchange.fixtureInstruction('oracleSetPrices', 'updateOraclePrices');
+  const oracleTemplate = getSdkLocalnetTransaction(exchange.fixture, 'oracleSetPrices').instructions
+    .find(instruction => instruction.name === 'updateOraclePrices');
+  if (!oracleTemplate) throw new Error('The Phoenix oracle update template is missing.');
+  const oracleUpdate = decodeFixtureInstruction(oracleTemplate);
   await Promise.all(dumps.filter(account => !account.executable).map(async account => {
     await writeFile(join(accounts, `${account.address}.json`), JSON.stringify({
       pubkey: account.address,
@@ -126,8 +130,8 @@ async function launch() {
           programId: new PublicKey(protocol.phoenixEternal),
           keys: oracleUpdate.accounts.map(account => ({
             pubkey: new PublicKey(account.address),
-            isWritable: account.role === 1 || account.role === 3,
-            isSigner: account.role >= 2,
+            isWritable: account.role === AccountRole.WRITABLE || account.role === AccountRole.WRITABLE_SIGNER,
+            isSigner: account.role === AccountRole.READONLY_SIGNER || account.role === AccountRole.WRITABLE_SIGNER,
           })),
           data: Buffer.from(tick),
         });
