@@ -104,7 +104,6 @@ Resources:
       Handler: src/handler.handler
       Runtime: nodejs22.x
       Architectures: [arm64]
-      ReservedConcurrentExecutions: 12
       MemorySize: 512
       Timeout: 20
       Role: !GetAtt RuntimeRole.Arn
