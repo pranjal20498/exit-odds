@@ -1,10 +1,8 @@
-'use client';
-
 import { getWallets } from '@wallet-standard/app';
 import type { Wallet } from '@wallet-standard/base';
 import { ArrowUpRight, RefreshCw, Wallet as WalletIcon } from 'lucide-react';
 import { PublicKey, type TransactionInstruction } from '@solana/web3.js';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ATOMS_PER_USDC, WINDOW_SECONDS, fundInstructions, orderInstructions, parseDecimal,
   priceTicks, reclaimInstruction, type Offer, type Terms,
@@ -66,12 +64,18 @@ function onChainTerms(fields: FormData, venue: Venue): Terms {
   };
 }
 
-export function LiveTicket() {
-  const setup = useMemo(() => {
-    try { return { release: configuration(), error: '' }; }
-    catch (error) { return { release: null, error: errorText(error) }; }
-  }, []);
-  const release = setup.release;
+export default function LiveTicket() {
+  const [release, setRelease] = useState<Release | null>();
+  const [setupError, setSetupError] = useState('');
+  const [setupAttempt, setSetupAttempt] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    void configuration()
+      .then(value => { if (current) setRelease(value); })
+      .catch(error => { if (current) { setSetupError(errorText(error)); setRelease(null); } });
+    return () => { current = false; };
+  }, [setupAttempt]);
   const [wallets, setWallets] = useState<readonly Wallet[]>([]);
   const [walletIndex, setWalletIndex] = useState(0);
   const [session, setSession] = useState<Session>();
@@ -194,7 +198,10 @@ export function LiveTicket() {
 
   if (!release) {
     return <section id="orders" className="panel ticket live-panel" aria-labelledby="orders-title">
-      <h2 id="orders-title">Funded orders</h2><p className="live-caption">{setup.error || 'Order placement is unavailable on this deployment.'}</p>
+      <h2 id="orders-title">Funded orders</h2>
+      <p className="live-caption" role={setupError ? 'alert' : 'status'}>{release === undefined
+        ? 'Checking the order network…' : setupError || 'Order placement is unavailable on this deployment.'}</p>
+      {setupError && <button className="secondary" onClick={() => { setRelease(undefined); setSetupError(''); setSetupAttempt(setupAttempt + 1); }}>Retry network check</button>}
     </section>;
   }
 

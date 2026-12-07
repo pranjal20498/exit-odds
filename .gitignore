@@ -9,7 +9,12 @@ node_modules/
 !.env.example
 *-keypair.json
 
+/.taste-skill/
+/frontend/.taste-skill/
+/frontend/dist/
+/backend/.aws-sam/
+*.tsbuildinfo
+/backend/program/target/
+
 /.next/
 /next-env.d.ts
-*.tsbuildinfo
-/program/target/

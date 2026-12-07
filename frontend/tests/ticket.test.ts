@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { calculateFill, compareCost, quotes } from '../app/ticket.ts';
+import { calculateFill, compareCost, quotes } from '../src/ticket.ts';
 
 test('the two position sizes keep their exact maximum spend', () => {
   assert.deepEqual(quotes.map(compareCost), [3500, 2900]);

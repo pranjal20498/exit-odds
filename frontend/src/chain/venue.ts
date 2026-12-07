@@ -1,4 +1,3 @@
-import { decodeGlobalConfiguration, decodeOrderbookHeader } from '@ellipsis-labs/rise';
 import { Connection, PublicKey, SYSVAR_CLOCK_PUBKEY } from '@solana/web3.js';
 import { getAccount, getMint, TOKEN_PROGRAM_ID } from '@solana/spl-token';
 import { Buffer } from 'buffer';
@@ -20,17 +19,37 @@ const deployments = {
   },
 } as const;
 
-export function configuration() {
-  const url = process.env.NEXT_PUBLIC_EXIT_ODDS_RPC_URL;
-  const program = process.env.NEXT_PUBLIC_EXIT_ODDS_PROGRAM;
-  const market = process.env.NEXT_PUBLIC_EXIT_ODDS_SOL_MARKET;
-  const mint = process.env.NEXT_PUBLIC_EXIT_ODDS_USDC_MINT;
-  const chain = process.env.NEXT_PUBLIC_EXIT_ODDS_CHAIN;
-  if (!url || !program || !market || !mint) return null;
-  if (chain !== 'devnet' && chain !== 'testnet' && chain !== 'localnet') {
-    throw new Error('Choose devnet, testnet, or localnet for the release network.');
+export async function configuration() {
+  const endpoint = import.meta.env.VITE_EXIT_ODDS_API_URL?.trim();
+  if (endpoint) {
+    const api = new URL(endpoint);
+    if (api.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(api.hostname)) {
+      throw new Error('The funded-orders service requires HTTPS.');
+    }
+    const base = api.href.replace(/\/$/, '');
+    const response = await fetch(`${base}/v1/config`, { signal: AbortSignal.timeout(10_000) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? 'The funded-orders service is unavailable.');
+    return makeRelease(`${base}/v1/rpc`, result);
   }
-  const deployment = deployments[process.env.NEXT_PUBLIC_EXIT_ODDS_PHOENIX === 'beta' ? 'beta' : 'production'];
+  const url = import.meta.env.VITE_EXIT_ODDS_RPC_URL;
+  const program = import.meta.env.VITE_EXIT_ODDS_PROGRAM;
+  const market = import.meta.env.VITE_EXIT_ODDS_SOL_MARKET;
+  const mint = import.meta.env.VITE_EXIT_ODDS_USDC_MINT;
+  if (!url || !program || !market || !mint) return null;
+  if (!['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
+    throw new Error('Configure the funded-orders service for a hosted network.');
+  }
+  return makeRelease(url, { program, market, mint, chain: 'localnet', phoenix: import.meta.env.VITE_EXIT_ODDS_PHOENIX });
+}
+
+function makeRelease(url: string, settings: Record<string, unknown>) {
+  const { program, market, mint, chain, phoenix } = settings;
+  if (typeof program !== 'string' || typeof market !== 'string' || typeof mint !== 'string'
+    || (chain !== 'devnet' && chain !== 'testnet' && chain !== 'localnet')) {
+    throw new Error('The funded-orders service returned an invalid network configuration.');
+  }
+  const deployment = deployments[phoenix === 'beta' ? 'beta' : 'production'];
   return {
     connection: new Connection(url, 'confirmed'),
     program: new PublicKey(program),
@@ -40,10 +59,10 @@ export function configuration() {
     phoenix: new PublicKey(deployment.program),
     config: new PublicKey(deployment.configuration),
     log: new PublicKey(deployment.log),
-  };
+  } as const;
 }
 
-export type Release = NonNullable<ReturnType<typeof configuration>>;
+export type Release = NonNullable<Awaited<ReturnType<typeof configuration>>>;
 
 export type Venue = NativeAccounts & {
   lotsPerSol: bigint;
@@ -52,6 +71,7 @@ export type Venue = NativeAccounts & {
 
 export async function getVenue(release: Release): Promise<Venue> {
   const { connection, program, book, mint, phoenix, config, log } = release;
+  const { decodeGlobalConfiguration, decodeOrderbookHeader } = await import('@ellipsis-labs/rise');
   const [ownInfo, phoenixInfo, configInfo, bookInfo] = await connection.getMultipleAccountsInfo([program, phoenix, config, book]);
   if (!ownInfo?.executable || !phoenixInfo?.executable || !configInfo?.owner.equals(phoenix) || !bookInfo?.owner.equals(phoenix)) {
     throw new Error('Exit Odds and Phoenix SOL perpetuals must both be available on this network.');

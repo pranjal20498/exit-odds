@@ -1,13 +1,12 @@
-'use client';
-
-import { useState } from 'react';
-import { LiveTicket } from './live-ticket';
+import { lazy, Suspense, useState } from 'react';
 import { ArrowDownRight, ArrowRight, Clock3, LockKeyhole, SlidersHorizontal } from 'lucide-react';
 import { calculateFill, compareCost, dollars, quotes, scenarios, sellFloorCents, startingPosition, thresholdPercent } from './ticket';
 
+const LiveTicket = lazy(() => import('./live-ticket'));
+
 const preferred = [...quotes].sort((a, b) => compareCost(a) - compareCost(b) || b.keep - a.keep)[0];
 
-export default function Page() {
+export default function App() {
   const [keep, setKeep] = useState<number>(preferred.keep);
   const [book, setBook] = useState(0);
   const quote = quotes.find(item => item.keep === keep) ?? preferred;
@@ -25,16 +24,16 @@ export default function Page() {
         </div>
       </header>
       <main className="shell">
-        <section className="heading" aria-labelledby="page-title">
+        <section className="heading" data-enter aria-labelledby="page-title">
           <div>
             <span className="market"><span className="sol-mark" aria-hidden="true">≋</span> SOL–PERP <span className="market-venue">/ PHOENIX</span></span>
-            <h1 id="page-title">Plan your exit.</h1>
-            <p>Set a sell floor and get paid if your exact exit fills under {thresholdPercent}%.</p>
+            <h1 id="page-title">Plan a SOL exit.</h1>
+            <p>Set a sell floor. A funded claim pays if your exact order fills under {thresholdPercent}%.</p>
           </div>
           <div className="reference"><span>Reference price</span><strong>{dollars(6000)}</strong><span>USD / SOL</span></div>
         </section>
 
-        <div className="workspace">
+        <div className="workspace grid gap-4">
           <section id="ticket" className="panel ticket" aria-labelledby="ticket-title">
             <div className="panel-head"><div><h2 id="ticket-title">Exit ticket</h2><p>Compare how much SOL to hold through the release.</p></div><span className="long">Long · {startingPosition} SOL</span></div>
             <div className="terms">
@@ -56,11 +55,11 @@ export default function Page() {
               <div><span>Maximum spend</span><strong>{dollars(compareCost(quote))}</strong></div>
               <div><span>Maximum claim</span><strong>{dollars(keep * 100)}</strong></div>
             </div>
-            <a className="primary" href="#fill">Calculate fill outcome <ArrowRight size={17} aria-hidden="true" /></a>
-            <p className="caption"><SlidersHorizontal size={14} aria-hidden="true" /> Planning prices. Order placement requires a funded quote.</p>
+            <a className="primary" href="#orders">Open funded orders <ArrowRight size={17} aria-hidden="true" /></a>
+            <p className="caption"><SlidersHorizontal size={14} aria-hidden="true" /> Use these prices to compare costs. Funded offers appear below.</p>
           </section>
 
-          <section id="fill" className="panel fill" aria-labelledby="fill-title">
+          <section id="fill" className="panel fill" data-visual="fill-outcome" aria-labelledby="fill-title">
             <div className="panel-head"><div><h2 id="fill-title">Fill calculator</h2><p>Compare bid depth at the same sell floor.</p></div><ArrowDownRight className="fill-icon" size={24} aria-hidden="true" /></div>
             <fieldset className="books">
               <legend>Book depth</legend>
@@ -69,7 +68,7 @@ export default function Page() {
               ))}
             </fieldset>
             <div className="meter-heading"><span>Fill at {dollars(sellFloorCents)}</span><span><strong>{result.filled}</strong> / {keep} SOL</span></div>
-            <div className="meter" role="img" aria-label={`${result.filled} SOL filled out of ${keep}. Threshold: ${keep * thresholdPercent / 100} SOL.`}>
+            <div className="meter" data-moment="fill-threshold" role="img" aria-label={`${result.filled} SOL filled out of ${keep}. Threshold: ${keep * thresholdPercent / 100} SOL.`}>
               <div className="lots" aria-hidden="true">{Array.from({ length: keep }, (_, i) => <i className={i < result.filled ? 'filled' : undefined} key={i} />)}</div>
               <div className="notch" aria-hidden="true" style={{ left: `${thresholdPercent}%` }}><span>{keep * thresholdPercent / 100} SOL</span></div>
             </div>
@@ -87,7 +86,9 @@ export default function Page() {
           <div><LockKeyhole size={17} aria-hidden="true" /><p><strong>{trim > 0 ? `Trim ${trim} SOL and buy the claim` : 'Keep your position and buy the claim'}</strong><span>One signature locks the funded terms before the window.</span></p></div>
           <div><Clock3 size={18} aria-hidden="true" /><p><strong>Send your {keep}-SOL exit</strong><span>A second signature sends the IOC during the window.</span></p></div>
         </section>
-        <LiveTicket />
+        <Suspense fallback={<section id="orders" className="panel ticket live-panel" aria-busy="true"><h2>Funded orders</h2></section>}>
+          <LiveTicket />
+        </Suspense>
       </main>
     </>
   );

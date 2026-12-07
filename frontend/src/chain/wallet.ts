@@ -49,7 +49,15 @@ export async function signAndSend(
   }
   const signature = await release.connection.sendRawTransaction(Buffer.from(signed.signedTransaction), { preflightCommitment: 'confirmed' });
   submitted(signature);
-  const result = await release.connection.confirmTransaction({ ...latest, signature }, 'confirmed');
-  if (result.value.err) throw new Error('Transaction rejected. Refresh the claim before retrying.');
-  return signature;
+  for (let attempt = 0; attempt < 35; attempt++) {
+    const [{ value: [result] }, height] = await Promise.all([
+      release.connection.getSignatureStatuses([signature]),
+      release.connection.getBlockHeight('confirmed'),
+    ]);
+    if (result?.err) throw new Error('Transaction rejected. Refresh the claim before retrying.');
+    if (result?.confirmationStatus === 'confirmed' || result?.confirmationStatus === 'finalized') return signature;
+    if (!result && height > latest.lastValidBlockHeight) throw new Error('The transaction expired. Refresh the claim before retrying.');
+    await new Promise(resolve => setTimeout(resolve, 900));
+  }
+  throw new Error('Confirmation is still pending. View the submitted transaction before retrying.');
 }

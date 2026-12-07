@@ -1,11 +1,11 @@
 {
-  "name": "exit-odds",
+  "name": "exit-odds-frontend",
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/ticket.test.ts",
     "test:native": "node --import tsx --test tests/native.test.ts"
@@ -16,18 +16,26 @@
     "@solana/web3.js": "^1.99.0",
     "@wallet-standard/app": "^1.1.1",
     "@wallet-standard/base": "^1.1.1",
+    "buffer": "^6.0.3",
     "lucide-react": "^0.577.0",
-    "next": "16.5.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
     "@solana/kit": "^8.6.0",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "litesvm": "^1.6.3",
+    "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

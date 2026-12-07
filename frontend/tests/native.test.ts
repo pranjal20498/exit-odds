@@ -7,7 +7,7 @@ import { PublicKey, SystemProgram, type TransactionInstruction } from '@solana/w
 import {
   ATOMS_PER_USDC, decodeOffer, fundInstructions, offerAddress, orderInstructions, reclaimInstruction,
   tokenAddress, type NativeAccounts, type Terms,
-} from '../app/chain/contract.ts';
+} from '../src/chain/contract.ts';
 
 const program = new PublicKey('8SqoyQg5YFY2Q2NhXnVBoJwoBRLnTuEeFx78GicFVCrZ');
 const key = (value: string) => new PublicKey(value);
@@ -32,7 +32,7 @@ test('funds exact SOL exits and settles authenticated Phoenix fills atomically',
     await test.test(filled === null ? 'expired' : `${filled} SOL`, async () => {
       const context = await SdkLocalnetContext.builder(paths)
         .marketWithPrice(market, { value: 60_000n, expo: 3 })
-        .extraProgram({ programId: address(program.toBase58()), path: 'program/target/deploy/exit_odds_program.so' })
+        .extraProgram({ programId: address(program.toBase58()), path: '../backend/program/target/deploy/exit_odds_program.so' })
         .build();
       const mint = key(context.fakeUsdcMint());
       const trader = context.getActor('taker0');
