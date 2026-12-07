@@ -42,10 +42,14 @@ async function launch() {
   const marketConfig = createMarketConfigBuilder()
     .symbol('SOL').baseLotDecimals(2).tickSizeInQuoteLotsPerBaseLot(100n)
     .fees({ takerFeeMicro: 500, makerFeeMicro: 0 }).openInterestCap(1_000_000n).build();
-  const exchange = await SdkLocalnetContext.builder(paths)
-    .marketWithPrice(marketConfig, { value: 60_000n, expo: 3 })
-    .extraProgram({ programId: address(program), path: programArtifact })
-    .build();
+  const { fixture } = await SdkLocalnetContext.builder(paths)
+    .marketWithPrice(marketConfig, { value: 60_000n, expo: 3 }).build();
+  const exchange = await SdkLocalnetContext.create(fixture, paths, [{ programId: address(program), path: programArtifact }]);
+  // Initialize time-dependent market state before copying it to the running validator.
+  const clock = exchange.vm.getClock();
+  clock.unixTimestamp = BigInt(Math.floor(Date.now() / 1000));
+  exchange.vm.setClock(clock);
+  await exchange.executeSetup();
   const trader = exchange.getActor('taker0');
   const counterparty = exchange.getActor('taker1');
   const liquidity = exchange.getActor('orderbookTrader');
