@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { LiveTicket } from './live-ticket';
 import { ArrowDownRight, ArrowRight, Clock3, LockKeyhole, SlidersHorizontal } from 'lucide-react';
 import { calculateFill, compareCost, dollars, quotes, scenarios, sellFloorCents, startingPosition, thresholdPercent } from './ticket';
 
@@ -19,7 +20,7 @@ export default function Page() {
       <header className="topbar">
         <div className="shell topbar-inner">
           <a href="/" className="wordmark"><i aria-hidden="true" className="brand-mark"><b /><b /><b /></i>Exit Odds</a>
-          <nav aria-label="Workspace"><a href="#ticket" aria-current="page">Exit ticket</a><a href="#fill">Fill calculator</a></nav>
+          <nav aria-label="Workspace"><a href="#ticket" aria-current="page">Exit ticket</a><a href="#fill">Fill calculator</a><a href="#orders">Funded orders</a></nav>
           <span className="network"><span aria-hidden="true" />Phoenix Perpetuals</span>
         </div>
       </header>
@@ -86,6 +87,7 @@ export default function Page() {
           <div><LockKeyhole size={17} aria-hidden="true" /><p><strong>{trim > 0 ? `Trim ${trim} SOL and buy the claim` : 'Keep your position and buy the claim'}</strong><span>One signature locks the funded terms before the window.</span></p></div>
           <div><Clock3 size={18} aria-hidden="true" /><p><strong>Send your {keep}-SOL exit</strong><span>A second signature sends the IOC during the window.</span></p></div>
         </section>
+        <LiveTicket />
       </main>
     </>
   );

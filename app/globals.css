@@ -79,7 +79,7 @@ legend { font-size: 13px; font-weight: 680; margin-bottom: 8px; padding: 0; }
 .books { display: flex; gap: 6px; margin-top: 23px; }
 .books legend { color: var(--dark-muted); }
 .books label { position: relative; cursor: pointer; }
-.books input { position: absolute; opacity: 0; inset: 0; width: 100%; margin: 0; cursor: pointer; }
+.books input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .books label span { min-height: 40px; display: flex; align-items: center; padding: 7px 12px; border: 1px solid var(--dark-line); border-radius: 6px; font-size: 13px; font-weight: 650; color: var(--dark-muted); }
 .books label:has(:checked) span { color: var(--lime); background: var(--dark-raised); border-color: var(--lime); }
 .meter-heading { display: flex; justify-content: space-between; align-items: center; margin: 30px 0 34px; color: var(--dark-muted); font-size: 13px; }
@@ -127,3 +127,51 @@ legend { font-size: 13px; font-weight: 680; margin-bottom: 8px; padding: 0; }
   .lots i { border-inline-width: .5px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+.live-panel { margin-bottom: 36px; }
+.wallet-controls, .live-tabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 17px; }
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+button:disabled { opacity: .58; cursor: default; }
+button.primary { border: 0; }
+.secondary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px;
+  border: 1px solid var(--line); border-radius: 7px; padding: 6px 11px;
+  background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 650;
+}
+.secondary:hover, .secondary[aria-pressed='true'] { background: var(--paper); }
+.secondary[aria-pressed='true'] { border-color: var(--green); color: var(--green); }
+.icon-button { min-width: 40px; }
+.wallet-address { display: inline-flex; gap: 6px; align-items: center; margin-right: 4px; font: 13px var(--mono); }
+.live-caption, .feedback { margin-top: 10px; color: var(--muted); font-size: 13px; }
+.feedback { padding: 10px 12px; background: var(--paper); border-radius: 7px; overflow-wrap: anywhere; }
+.feedback a { display: inline-flex; gap: 4px; align-items: center; color: var(--green); font-weight: 650; text-decoration: underline; }
+.live-panel input, .live-panel select {
+  min-width: 0; min-height: 40px; padding: 6px 9px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 6px; font-weight: 500;
+}
+.minimum { display: flex; align-items: center; gap: 10px; margin-top: 15px; font-size: 13px; }
+.minimum input { width: 110px; }
+.offer-group { margin-top: 18px; }
+.live-panel h3 { font-size: 15px; margin: 0; }
+.offer-row { padding: 15px; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.offer-details { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin: 14px 0; }
+.offer-details dt { font-size: 12px; color: var(--muted); }
+.offer-details dd { margin: 2px 0 0; font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+.offer-row .primary { margin-top: 8px; }
+.quote-form { margin-top: 16px; }
+.quote-form summary { cursor: pointer; width: fit-content; padding-block: 10px; }
+.quote-form form, form.quote-form { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
+.quote-form label, .share-link { display: grid; gap: 4px; font-size: 12px; font-weight: 650; }
+.share-link { margin-top: 8px; }
+.live-fill { display: grid; gap: 8px; margin: 8px 0; }
+.live-fill-bar { height: 18px; position: relative; border: 1px solid var(--green); border-radius: 4px; overflow: hidden; background: var(--paper); }
+.live-fill-bar span { display: block; height: 100%; background: var(--green); }
+.live-fill-bar i { position: absolute; left: 80%; top: 0; bottom: 0; width: 2px; background: var(--ink); box-shadow: 1px 0 var(--surface); }
+@media (max-width: 610px) {
+  .quote-form form, form.quote-form, .offer-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 390px) {
+  .quote-form form, form.quote-form { grid-template-columns: minmax(0, 1fr); }
+}

@@ -105,6 +105,7 @@ fn fund(program: &Pubkey, accounts: &[AccountInfo], terms: Terms, now: i64) -> P
         decided_at: 0,
     };
     let nonce = offer.terms.nonce.to_le_bytes();
+    let size = offer.terms.exit_lots.to_le_bytes();
     let (address, bump) = offer_address(program, &offer);
     if address.as_array() != state.key() {
         return Err(RuleError::WrongAccount.into());
@@ -115,6 +116,7 @@ fn fund(program: &Pubkey, accounts: &[AccountInfo], terms: Terms, now: i64) -> P
         &offer.maker,
         &offer.terms.trader_account,
         &nonce,
+        &size,
         &bump
     );
     create_pda(
@@ -305,6 +307,7 @@ fn offer_address(program: &Pubkey, offer: &Offer) -> (Address, u8) {
             &offer.maker,
             &offer.terms.trader_account,
             &offer.terms.nonce.to_le_bytes(),
+            &offer.terms.exit_lots.to_le_bytes(),
         ],
         &Address::new_from_array(*program),
     )
@@ -453,12 +456,14 @@ fn pay(
 ) -> ProgramResult {
     verify_wallet_token(recipient, wallet, &offer.mint)?;
     let nonce = offer.terms.nonce.to_le_bytes();
+    let size = offer.terms.exit_lots.to_le_bytes();
     let bump = [offer_address(program, offer).1];
     let signer_seeds = seeds!(
         b"offer",
         &offer.maker,
         &offer.terms.trader_account,
         &nonce,
+        &size,
         &bump
     );
     transfer(

@@ -1,0 +1,55 @@
+import type { Wallet, WalletAccount } from '@wallet-standard/base';
+import { PublicKey, Transaction, type TransactionInstruction } from '@solana/web3.js';
+import { Buffer } from 'buffer';
+import type { Release } from './venue';
+
+type Connect = { connect(): Promise<{ accounts: readonly WalletAccount[] }> };
+type Events = { on(event: 'change', listener: (change: { accounts?: readonly WalletAccount[] }) => void): () => void };
+type Sign = { signTransaction(input: {
+  account: WalletAccount;
+  transaction: Uint8Array;
+  chain?: `solana:${string}`;
+}): Promise<readonly { signedTransaction: Uint8Array }[]> };
+
+export type Session = { wallet: Wallet; account: WalletAccount };
+
+export function canSign(wallet: Wallet) {
+  return !!wallet.features['standard:connect'] && !!wallet.features['solana:signTransaction'];
+}
+
+export async function connect(wallet: Wallet): Promise<Session> {
+  const feature = wallet.features['standard:connect'] as Connect;
+  const result = await feature.connect();
+  const account = result.accounts.find(item => item.features.includes('solana:signTransaction'));
+  if (!account) throw new Error('Select a Solana signing account in your wallet.');
+  return { wallet, account };
+}
+
+export function watchWallet(session: Session, listener: () => void) {
+  const events = session.wallet.features['standard:events'] as Events | undefined;
+  return events?.on('change', ({ accounts }) => {
+    if (accounts && !accounts.some(account => account.address === session.account.address)) listener();
+  });
+}
+
+export async function signAndSend(
+  release: Release, session: Session, instructions: TransactionInstruction[],
+  submitted: (signature: string) => void,
+) {
+  const latest = await release.connection.getLatestBlockhash('confirmed');
+  const transaction = new Transaction({ ...latest, feePayer: new PublicKey(session.account.address) }).add(...instructions);
+  const feature = session.wallet.features['solana:signTransaction'] as Sign;
+  const input = { account: session.account, transaction: transaction.serialize({ requireAllSignatures: false, verifySignatures: false }) };
+  const chain = `solana:${release.chain}` as const;
+  const [signed] = await feature.signTransaction(release.chain === 'localnet' ? input : { ...input, chain });
+  if (!signed) throw new Error('The wallet returned no signed transaction.');
+  const signedTransaction = Transaction.from(signed.signedTransaction);
+  if (!signedTransaction.serializeMessage().equals(transaction.serializeMessage()) || !signedTransaction.verifySignatures()) {
+    throw new Error('The signed transaction changed the order terms or is missing a signature.');
+  }
+  const signature = await release.connection.sendRawTransaction(Buffer.from(signed.signedTransaction), { preflightCommitment: 'confirmed' });
+  submitted(signature);
+  const result = await release.connection.confirmTransaction({ ...latest, signature }, 'confirmed');
+  if (result.value.err) throw new Error('Transaction rejected. Refresh the claim before retrying.');
+  return signature;
+}
