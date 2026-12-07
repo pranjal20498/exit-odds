@@ -90,6 +90,10 @@ Resources:
                   - !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis'
                   - !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/*'
                   - !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}::/tags/*'
+              # CreateStage checks this action for CloudFormation's system tags.
+              - Effect: Allow
+                Action: apigateway:TagResource
+                Resource: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/*/stages'
               - Effect: Allow
                 Action: [logs:CreateLogGroup, logs:DeleteLogGroup, logs:PutRetentionPolicy, logs:TagResource, logs:UntagResource, logs:ListTagsForResource]
                 Resource:
