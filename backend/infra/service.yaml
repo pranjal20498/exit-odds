@@ -13,6 +13,10 @@ Parameters:
   FrontendOrigin:
     Type: String
     AllowedPattern: 'https://[a-zA-Z0-9.-]+'
+  NativeOrigin:
+    Type: String
+    Default: ''
+    AllowedPattern: '(https://[a-zA-Z0-9.-]+)?'
   OrdersEnabled:
     Type: String
     Default: 'false'
@@ -43,6 +47,8 @@ Parameters:
 
 Conditions:
   ChainConfigured: !Equals [!Ref OrdersEnabled, 'true']
+  UseNativeHost: !Not [!Equals [!Ref NativeOrigin, '']]
+  UseLambda: !Equals [!Ref NativeOrigin, '']
 
 Resources:
   ApiLog:
@@ -85,6 +91,44 @@ Resources:
     DependsOn: ApiLog
     Properties:
       StageName: '$default'
+      DefinitionBody:
+        openapi: '3.0.1'
+        info:
+          title: !Ref AWS::StackName
+          version: '1.0'
+        components:
+          x-amazon-apigateway-integrations:
+            lambda: !If
+              - UseLambda
+              - type: aws_proxy
+                httpMethod: POST
+                payloadFormatVersion: '2.0'
+                uri: !Sub
+                  - 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AliasArn}/invocations'
+                  - AliasArn: !Ref Api.Alias
+              - !Ref AWS::NoValue
+        paths:
+          /healthz:
+            get:
+              responses: { '200': { description: Healthy } }
+              x-amazon-apigateway-integration: !If
+                - UseNativeHost
+                - { type: http_proxy, httpMethod: GET, payloadFormatVersion: '1.0', uri: !Sub '${NativeOrigin}/healthz' }
+                - { '$ref': '#/components/x-amazon-apigateway-integrations/lambda' }
+          /v1/config:
+            get:
+              responses: { '200': { description: Network configuration } }
+              x-amazon-apigateway-integration: !If
+                - UseNativeHost
+                - { type: http_proxy, httpMethod: GET, payloadFormatVersion: '1.0', uri: !Sub '${NativeOrigin}/v1/config' }
+                - { '$ref': '#/components/x-amazon-apigateway-integrations/lambda' }
+          /v1/rpc:
+            post:
+              responses: { '200': { description: RPC response } }
+              x-amazon-apigateway-integration: !If
+                - UseNativeHost
+                - { type: http_proxy, httpMethod: POST, payloadFormatVersion: '1.0', uri: !Sub '${NativeOrigin}/v1/rpc' }
+                - { '$ref': '#/components/x-amazon-apigateway-integrations/lambda' }
       CorsConfiguration:
         AllowOrigins: [!Ref FrontendOrigin]
         AllowMethods: [GET, POST, OPTIONS]
@@ -121,25 +165,14 @@ Resources:
           EXIT_ODDS_SOL_MARKET: !Ref SolMarket
           EXIT_ODDS_USDC_MINT: !Ref UsdcMint
           EXIT_ODDS_RPC_SECRET_ID: !Ref RpcSecretName
-      Events:
-        Health:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref HttpApi
-            Path: /healthz
-            Method: GET
-        Config:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref HttpApi
-            Path: /v1/config
-            Method: GET
-        Rpc:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref HttpApi
-            Path: /v1/rpc
-            Method: POST
+  GatewayInvoke:
+    Type: AWS::Lambda::Permission
+    Condition: UseLambda
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Api.Alias
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*'
   FunctionErrorAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:

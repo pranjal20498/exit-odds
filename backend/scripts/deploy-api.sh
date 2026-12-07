@@ -6,11 +6,16 @@ set -euo pipefail
 : "${AWS_CLOUDFORMATION_ROLE_ARN:?Set AWS_CLOUDFORMATION_ROLE_ARN}"
 : "${EXIT_ODDS_FRONTEND_ORIGIN:?Set EXIT_ODDS_FRONTEND_ORIGIN}"
 orders_enabled="${EXIT_ODDS_ORDERS_ENABLED:-false}"
+native_origin="${EXIT_ODDS_NATIVE_ORIGIN:-}"
 if [[ "$orders_enabled" == true ]]; then
   : "${EXIT_ODDS_RPC_SECRET_NAME:?Set EXIT_ODDS_RPC_SECRET_NAME}"
   : "${EXIT_ODDS_PROGRAM:?Set EXIT_ODDS_PROGRAM}"
   : "${EXIT_ODDS_SOL_MARKET:?Set EXIT_ODDS_SOL_MARKET}"
   : "${EXIT_ODDS_USDC_MINT:?Set EXIT_ODDS_USDC_MINT}"
+fi
+if [[ -n "$native_origin" ]]; then
+  [[ "$native_origin" =~ ^https://[a-zA-Z0-9.-]+$ ]]
+  curl --fail --silent --show-error --retry 4 --max-time 20 "$native_origin/v1/config" >/dev/null
 fi
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -38,13 +43,14 @@ aws cloudformation deploy \
   --no-fail-on-empty-changeset \
   --parameter-overrides \
     "ArtifactBucket=$AWS_ARTIFACT_BUCKET" "ArtifactKey=$artifact_key" "ReleaseId=$release_commit" \
-    "FrontendOrigin=$EXIT_ODDS_FRONTEND_ORIGIN" "OrdersEnabled=$orders_enabled" "RpcSecretName=${EXIT_ODDS_RPC_SECRET_NAME:-}" \
+    "FrontendOrigin=$EXIT_ODDS_FRONTEND_ORIGIN" "NativeOrigin=$native_origin" \
+    "OrdersEnabled=$orders_enabled" "RpcSecretName=${EXIT_ODDS_RPC_SECRET_NAME:-}" \
     "SolanaChain=${EXIT_ODDS_CHAIN:-devnet}" "PhoenixDeployment=${EXIT_ODDS_PHOENIX:-production}" \
     "ExitOddsProgram=${EXIT_ODDS_PROGRAM:-}" "SolMarket=${EXIT_ODDS_SOL_MARKET:-}" "UsdcMint=${EXIT_ODDS_USDC_MINT:-}"
 
 api_url="$(aws cloudformation describe-stacks --region "$AWS_REGION" --stack-name "$stack_name" --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue | [0]" --output text)"
 curl --fail --silent --show-error --retry 4 --max-time 20 "$api_url/healthz"
-if [[ "$orders_enabled" == true ]]; then
+if [[ -n "$native_origin" || "$orders_enabled" == true ]]; then
   curl --fail --silent --show-error --retry 4 --max-time 20 "$api_url/v1/config"
 else
   code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 20 "$api_url/v1/config")"
