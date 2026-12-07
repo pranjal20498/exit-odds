@@ -12,6 +12,9 @@ type Sign = { signTransaction(input: {
 }): Promise<readonly { signedTransaction: Uint8Array }[]> };
 
 export type Session = { wallet: Wallet; account: WalletAccount };
+type SignMessage = { signMessage(input: { account: WalletAccount; message: Uint8Array }): Promise<readonly {
+  signedMessage: Uint8Array; signature: Uint8Array;
+}[]> };
 
 export function canSign(wallet: Wallet) {
   return !!wallet.features['standard:connect'] && !!wallet.features['solana:signTransaction'];
@@ -32,12 +35,7 @@ export function watchWallet(session: Session, listener: () => void) {
   });
 }
 
-export async function signAndSend(
-  release: Release, session: Session, instructions: TransactionInstruction[],
-  submitted: (signature: string) => void,
-) {
-  const latest = await release.connection.getLatestBlockhash('confirmed');
-  const transaction = new Transaction({ ...latest, feePayer: new PublicKey(session.account.address) }).add(...instructions);
+export async function signLegacyTransaction(release: Release, session: Session, transaction: Transaction) {
   const feature = session.wallet.features['solana:signTransaction'] as Sign;
   const input = { account: session.account, transaction: transaction.serialize({ requireAllSignatures: false, verifySignatures: false }) };
   const chain = `solana:${release.chain}` as const;
@@ -47,7 +45,25 @@ export async function signAndSend(
   if (!signedTransaction.serializeMessage().equals(transaction.serializeMessage()) || !signedTransaction.verifySignatures()) {
     throw new Error('The signed transaction changed the order terms or is missing a signature.');
   }
-  const signature = await release.connection.sendRawTransaction(Buffer.from(signed.signedTransaction), { preflightCommitment: 'confirmed' });
+  return Buffer.from(signed.signedTransaction);
+}
+
+export async function signWalletMessage(session: Session, message: Uint8Array) {
+  const feature = session.wallet.features['solana:signMessage'] as SignMessage | undefined;
+  if (!feature || !session.account.features.includes('solana:signMessage')) throw new Error('Use a wallet that can sign quote requests.');
+  const [signed] = await feature.signMessage({ account: session.account, message });
+  if (!signed || !Buffer.from(signed.signedMessage).equals(Buffer.from(message))) throw new Error('The wallet changed the quote request.');
+  return Buffer.from(signed.signature).toString('base64');
+}
+
+export async function signAndSend(
+  release: Release, session: Session, instructions: TransactionInstruction[],
+  submitted: (signature: string) => void,
+) {
+  const latest = await release.connection.getLatestBlockhash('confirmed');
+  const transaction = new Transaction({ ...latest, feePayer: new PublicKey(session.account.address) }).add(...instructions);
+  const signed = await signLegacyTransaction(release, session, transaction);
+  const signature = await release.connection.sendRawTransaction(signed, { preflightCommitment: 'confirmed' });
   submitted(signature);
   for (let attempt = 0; attempt < 35; attempt++) {
     const [{ value: [result] }, height] = await Promise.all([

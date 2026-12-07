@@ -56,6 +56,7 @@ function makeRelease(url: string, settings: Record<string, unknown>) {
     book: new PublicKey(market),
     mint: new PublicKey(mint),
     chain,
+    testPilot: chain === 'localnet' && settings.testPilot === true,
     phoenix: new PublicKey(deployment.program),
     config: new PublicKey(deployment.configuration),
     log: new PublicKey(deployment.log),

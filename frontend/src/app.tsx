@@ -23,13 +23,20 @@ export default function App() {
           <div>
             <p className="market">Phoenix SOL perpetuals</p>
             <h1 id="page-title">SOL exit ticket</h1>
-            <p>Compare exit sizes and choose how much SOL you want to keep.</p>
+            <p>Read live Phoenix depth, lock funded terms, and settle your exact exit.</p>
           </div>
-          <dl className="reference"><dt>Example reference price</dt><dd>{dollars(6000)} <small>USD / SOL</small></dd></dl>
         </section>
 
         <div className="workspace">
-          <section id="ticket" className="panel ticket" aria-labelledby="ticket-title">
+          <Suspense fallback={<section id="orders" className="panel ticket live-panel" aria-busy="true"><h2>Funded orders</h2></section>}>
+            <LiveTicket floor={floor} minKeep={minimumKeep} setMinKeep={setMinimumKeep} />
+          </Suspense>
+          <LiveDepth floor={floor} setFloor={setFloor} />
+        </div>
+
+        <details className="example-fill" id="ticket">
+          <summary>Compare the 100 and 70 SOL examples</summary>
+          <section className="panel ticket" aria-labelledby="ticket-title">
             <div className="panel-head"><h2 id="ticket-title">Compare exit sizes</h2><span className="long">Example · {startingPosition} SOL long</span></div>
             <dl className="terms">
               <div><dt>Sell floor</dt><dd>{dollars(sellFloorCents)}</dd></div>
@@ -52,17 +59,12 @@ export default function App() {
             </dl>
             <a className="primary" href="#orders" onClick={() => setMinimumKeep(String(keep))}>Find offers for {keep} SOL or more <ArrowDown size={17} aria-hidden="true" /></a>
           </section>
-          <LiveDepth floor={floor} setFloor={setFloor} />
-        </div>
-
-        <section className="sequence" aria-labelledby="sequence-title">
-          <h2 id="sequence-title">Your two signatures</h2>
-          <div><LockKeyhole size={18} aria-hidden="true" /><p><strong>{trim > 0 ? `Trim ${trim} SOL and buy the claim` : 'Keep your position and buy the claim'}</strong><span>Accept the funded terms before the window.</span></p></div>
-          <div><Clock3 size={18} aria-hidden="true" /><p><strong>Send your {keep}-SOL exit</strong><span>Sign the IOC during the 30-second window.</span></p></div>
-        </section>
-        <Suspense fallback={<section id="orders" className="panel ticket live-panel" aria-busy="true"><h2>Funded orders</h2></section>}>
-          <LiveTicket minKeep={minimumKeep} setMinKeep={setMinimumKeep} />
-        </Suspense>
+          <section className="sequence" aria-labelledby="sequence-title">
+            <h2 id="sequence-title">Your two signatures</h2>
+            <div><LockKeyhole size={18} aria-hidden="true" /><p><strong>{trim > 0 ? `Trim ${trim} SOL and buy the claim` : 'Keep your position and buy the claim'}</strong><span>Accept the funded terms before the window.</span></p></div>
+            <div><Clock3 size={18} aria-hidden="true" /><p><strong>Send your {keep}-SOL exit</strong><span>Sign the IOC during the 30-second window.</span></p></div>
+          </section>
+        </details>
         <details className="example-fill" id="fill"><summary>Compare example fills</summary><FillBook keep={keep} preview /></details>
       </main>
     </>

@@ -9,6 +9,8 @@ import {
 } from './chain/contract';
 import { configuration, explorer, getVenue, isFunded, readOffers, settlementSignature, traderAddress, type Release, type Venue } from './chain/venue';
 import { canSign, connect, signAndSend, watchWallet, type Session } from './chain/wallet';
+import { browserTestWallet } from './chain/browser-test-wallet';
+import { fundedTestQuotes, openTestPosition, testPosition, type TestPosition } from './chain/pilot-client';
 
 type Book = Awaited<ReturnType<typeof readOffers>> & { venue: Venue };
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 });
@@ -70,7 +72,7 @@ function onChainTerms(fields: FormData, venue: Venue): Terms {
   };
 }
 
-export default function LiveTicket({ minKeep, setMinKeep }: { minKeep: string; setMinKeep: (value: string) => void }) {
+export default function LiveTicket({ floor, minKeep, setMinKeep }: { floor: string; minKeep: string; setMinKeep: (value: string) => void }) {
   const [release, setRelease] = useState<Release | null>();
   const [setupError, setSetupError] = useState('');
   const [setupAttempt, setSetupAttempt] = useState(0);
@@ -95,6 +97,9 @@ export default function LiveTicket({ minKeep, setMinKeep }: { minKeep: string; s
   const [receiptLink, setReceiptLink] = useState('');
   const [requestError, setRequestError] = useState('');
   const [tick, setTick] = useState(0);
+  const [position, setPosition] = useState<TestPosition>();
+  const [pilotStatus, setPilotStatus] = useState('');
+  const [positionError, setPositionError] = useState('');
   const requestId = useRef(0);
   const inFlight = useRef(false);
   const address = session?.account.address;
@@ -149,6 +154,17 @@ export default function LiveTicket({ minKeep, setMinKeep }: { minKeep: string; s
     const timer = window.setInterval(() => void refresh(), 3000);
     return () => { ++requestId.current; window.clearInterval(timer); };
   }, [release, address, refresh]);
+
+  useEffect(() => {
+    setPosition(undefined);
+    setPositionError('');
+    setPilotStatus('');
+    if (!release?.testPilot || !address) return;
+    let active = true;
+    void testPosition(release, address).then(value => { if (active) setPosition(value); })
+      .catch(error => { if (active) setPositionError(errorText(error)); });
+    return () => { active = false; };
+  }, [release, address]);
 
   async function perform(action: () => Promise<void>) {
     if (inFlight.current) return;
@@ -227,6 +243,7 @@ export default function LiveTicket({ minKeep, setMinKeep }: { minKeep: string; s
   }
 
   const liveBook = networkError ? undefined : book;
+  const longLots = BigInt(position?.lots ?? '0');
   const minimum = /^\d+$/.test(minKeep) ? BigInt(minKeep) : 0n;
   const groups = new Map<string, Offer[]>();
   const intentKey = (offer: Offer) => [offer.terms.traderAccount.toBase58(), offer.terms.nonce].join('/');
@@ -243,12 +260,12 @@ export default function LiveTicket({ minKeep, setMinKeep }: { minKeep: string; s
   return (
     <section id="orders" className="panel ticket live-panel" aria-labelledby="orders-title">
       <div className="panel-head">
-        <div><h2 id="orders-title">Funded orders</h2><p>Connect your Solana wallet to find, fund, or exercise a claim.</p></div>
+        <div><h2 id="orders-title">Funded orders</h2><p>{release.testPilot ? 'Open a test position, choose a funded quote, then send your Phoenix exit.' : 'Connect your Solana wallet to find, fund, or exercise a claim.'}</p></div>
         <span className="long">{release.chain === 'localnet' ? 'Isolated test network' : release.chain}</span>
       </div>
       <div className="wallet-controls">
         {session && address ? <>
-          <span className="wallet-address"><WalletIcon size={16} aria-hidden="true" /> {shortKey(address)}</span>
+          <span className="wallet-address" title={address}><WalletIcon size={16} aria-hidden="true" /> {session.wallet.name} · {shortKey(address)}</span>
           <button className="secondary" disabled={busy} onClick={() => { setSession(undefined); setBook(undefined); setActionError(''); setSignature(''); }}>Disconnect</button>
           <button className="secondary icon-button" disabled={busy} onClick={() => void refresh()} aria-label="Refresh funded orders"><RefreshCw size={16} /></button>
         </> : wallets.length ? <>
@@ -259,8 +276,10 @@ export default function LiveTicket({ minKeep, setMinKeep }: { minKeep: string; s
             </select>
           </div>
           <button className="secondary" disabled={busy} onClick={() => void perform(async () => setSession(await connect(wallets[walletIndex] ?? wallets[0])))}>Connect wallet</button>
-        </> : <p className="live-caption">Open this page with a Solana Wallet Standard extension to connect.</p>}
+        </> : !release.testPilot && <p className="live-caption">Open this page with a Solana Wallet Standard extension to connect.</p>}
+        {!session && release.testPilot && <button className="primary" disabled={busy} onClick={() => void perform(async () => setSession(await browserTestWallet()))}>Open browser test wallet</button>}
       </div>
+      {!session && release.testPilot && <p className="live-caption">This wallet stays in this browser and uses test SOL and test USDC.</p>}
       {networkError && address && <p className="feedback" role="alert">{networkError}</p>}
       {actionError && <p className="feedback" role="alert">{actionError}</p>}
       {signature && <p className="feedback" role="status">{busy ? 'Awaiting confirmation' : actionError ? 'Transaction submitted' : 'Transaction confirmed'} <a href={explorer(release, 'tx', signature)} target="_blank" rel="noreferrer">View transaction <ArrowUpRight size={14} aria-hidden="true" /></a></p>}
@@ -271,6 +290,31 @@ export default function LiveTicket({ minKeep, setMinKeep }: { minKeep: string; s
           <button type="button" className="secondary" aria-pressed={mode === 'fund'} onClick={() => setMode('fund')}>Fund a quote</button>
         </div>
         {mode === 'exits' ? <>
+          {release.testPilot && session && <section className="test-position" aria-label="Phoenix test position">
+            <h3>{longLots > 0n && position ? `${size(longLots, BigInt(position.lotsPerSol))} long on Phoenix` : position ? 'Open a Phoenix test position' : 'Checking your Phoenix position'}</h3>
+            {positionError && <p role="alert" className="feedback">{positionError}</p>}
+            {position && longLots === 0n && <p className="live-caption">The test faucet sponsors setup and opens a 100 SOL perpetual long.</p>}
+            {position && longLots > 0n && <p className="live-caption">Your <a className="text-link" href="#book">sell floor</a>{floor ? ` is $${floor}` : ' sets the quote price'}. The test desk funds the claims and can add resting bids.</p>}
+            <div className="wallet-controls">
+              {position && longLots === 0n && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
+                try { await openTestPosition(release, session, setPilotStatus); }
+                finally { setPilotStatus(''); }
+                setPosition(await testPosition(release, address));
+              })}>Fund and open test position</button>}
+              {position && longLots > 0n && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
+                setPilotStatus('');
+                const floorAtoms = parseDecimal(floor, 6);
+                if (floorAtoms <= 0n) throw new Error('Enter a positive sell floor in the live book.');
+                const result = await fundedTestQuotes(release, session, floorAtoms);
+                setPilotStatus(result.signatures.length ? 'Test quotes funded. Choose the terms below.' : 'Your funded terms are available below.');
+              })}>Get funded quotes</button>}
+              {positionError && <button className="secondary" disabled={busy} onClick={() => void perform(async () => {
+                setPosition(await testPosition(release, address));
+                setPositionError('');
+              })}>Retry position check</button>}
+            </div>
+            {pilotStatus && <p role="status" className="live-caption">{pilotStatus}</p>}
+          </section>}
           <label className="minimum">Minimum to keep (SOL) <input type="number" min="1" max="100" step="1" placeholder="Any size" value={minKeep} onChange={event => setMinKeep(event.target.value)} /></label>
           {groups.size === 0 && <p className="live-caption">No funded quote for your selected size.</p>}
           {[...groups.entries()].map(([group, items]) => {
@@ -279,9 +323,10 @@ export default function LiveTicket({ minKeep, setMinKeep }: { minKeep: string; s
               return difference === 0n ? Number(b.terms.exitLots - a.terms.exitLots) : difference < 0n ? -1 : 1;
             });
             return <div className="offer-group" key={group}>
-              <h3>Exit window opens {time(items[0].terms.startsAt)}</h3>
+              <h3>Lock a quote within {items[0].terms.offerExpiresAt - liveBook.now}s</h3>
               {sorted.map((offer, index) => <OfferRow key={offer.address.toBase58()} offer={offer} release={release} venue={liveBook.venue} best={index === 0}
                 action="Lock funded terms" disabled={busy} onAction={() => void perform(async () => {
+                  setPilotStatus('');
                   if (!await isFunded(release, offer)) throw new Error('This quote no longer has enough funds.');
                   await submit(orderInstructions(release.program, offer, liveBook.venue, 'accept'));
                 })} />)}
@@ -295,10 +340,13 @@ export default function LiveTicket({ minKeep, setMinKeep }: { minKeep: string; s
               action={pending && !expired ? `Send my ${size(offer.terms.exitLots, offer.terms.lotsPerSol).replace(' SOL', '')}-SOL exit` : undefined}
               disabled={busy || !inWindow} expired={expired} onAction={() => void perform(async () => {
                 await submit(orderInstructions(release.program, offer, liveBook.venue, 'exercise'));
-              })} />;
+                if (release.testPilot) setPosition(await testPosition(release, address));
+              })} timing={pending && !expired ? inWindow
+                ? `Send your exit within ${offer.terms.startsAt + WINDOW_SECONDS - liveBook.now}s`
+                : `Exit window opens in ${offer.terms.startsAt - liveBook.now}s` : undefined} />;
           })}
           <details className="quote-form">
-            <summary>Request funded quotes</summary>
+            <summary>Share a quote request with another wallet</summary>
             <form onSubmit={createLink}>
               <NativeFields />
               <button className="secondary" type="submit">Create quote request link</button>
@@ -344,8 +392,8 @@ function NativeFields({ values, fund }: { values?: Record<string, string>; fund?
   </>;
 }
 
-function OfferRow({ offer, release, venue, best, action, disabled, expired, onAction }: {
-  offer: Offer; release: Release; venue: Venue; best?: boolean; action?: string; disabled?: boolean; expired?: boolean; onAction: () => void;
+function OfferRow({ offer, release, venue, best, action, disabled, expired, timing, onAction }: {
+  offer: Offer; release: Release; venue: Venue; best?: boolean; action?: string; disabled?: boolean; expired?: boolean; timing?: string; onAction: () => void;
 }) {
   const terms = offer.terms;
   const limit = (ticks: bigint) => `$${numberFormat.format(priceUsd(ticks, venue.lotsPerSol, venue.tickSize))}`;
@@ -376,6 +424,7 @@ function OfferRow({ offer, release, venue, best, action, disabled, expired, onAc
       <div><dt>Premium</dt><dd>{cash(terms.premium)}</dd></div>
       <div><dt>Max trim cost</dt><dd>{cash(terms.maxTrimCost)}</dd></div>
       <div><dt>Maximum spend</dt><dd>{cash(terms.premium + terms.maxTrimCost)}</dd></div>
+      <div><dt>Claim if fill is below 80%</dt><dd>{cash(terms.exitLots / terms.lotsPerSol * ATOMS_PER_USDC)}</dd></div>
       <div><dt>Window</dt><dd>{time(terms.startsAt)} · {WINDOW_SECONDS}s</dd></div>
       <div><dt>Phoenix account</dt><dd title={terms.traderAccount.toBase58()}>{shortKey(terms.traderAccount.toBase58())}</dd></div>
       {terms.trimLimitTicks > 0n && <>
@@ -389,6 +438,7 @@ function OfferRow({ offer, release, venue, best, action, disabled, expired, onAc
       </div>
       <strong>{size(terms.exitLots - offer.fillLots, terms.lotsPerSol)} still open</strong>
     </div>}
+    {timing && <p className="live-caption">{timing}</p>}
     {resolved && <div className="wallet-controls">
       {receipt
         ? <a className="secondary" href={explorer(release, 'tx', receipt)} target="_blank" rel="noreferrer">View settlement transaction <ArrowUpRight size={14} aria-hidden="true" /></a>

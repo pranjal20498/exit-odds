@@ -74,7 +74,7 @@ section[id], #orders { scroll-margin-top: 18px; }
 .reference dt, .terms dt, .ticket-summary dt, .result dt { color: var(--muted); font-size: 13px; }
 .reference dd { margin-top: 4px; font: 600 27px/1.2 var(--mono); letter-spacing: -.04em; }
 .reference small { color: var(--muted); font-size: 11px; font-weight: 400; }
-.workspace { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.workspace { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
 .panel { min-width: 0; padding: clamp(18px, 3vw, 34px); border-radius: var(--radius); }
 .ticket { background: var(--surface); border: 1px solid var(--line); }
 .panel-head { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
@@ -225,3 +225,11 @@ legend { font-size: 13px; font-weight: 650; margin-bottom: 8px; padding: 0; }
 .example-fill > summary { color: var(--accent); font-weight: 650; padding-block: 10px; }
 .example-fill .fill { margin-top: 10px; max-width: 640px; }
 @media (max-width: 390px) { .depth-side { font-size: 11px; } .depth-grids { gap: 8px; } }
+
+.test-position {
+  display: grid;
+  gap: 10px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.test-position h3, .test-position p { margin: 0; }
