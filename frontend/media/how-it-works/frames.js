@@ -1,13 +1,13 @@
 /* Each scene derives its poses, numbers and highlights from the playhead. */
 function drawExitOdds(context, seconds) {
   const ctx = context;
-  const paper = '#eaf0e5';
-  const white = '#f8faf2';
-  const ink = '#172b23';
-  const muted = '#516559';
-  const line = '#bacbb9';
-  const green = '#2e6950';
-  const lime = '#d9f99e';
+  const paper = '#f6f4ee';
+  const white = '#fffefb';
+  const ink = '#151928';
+  const muted = '#555969';
+  const line = '#d4d2ca';
+  const accent = '#2545cd';
+  const accentTint = '#e5eaff';
   const font = 'system-ui, sans-serif';
   const background = () => {
     ctx.fillStyle = paper;
@@ -80,7 +80,7 @@ function drawExitOdds(context, seconds) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
-    ring(0, 0, 35, green, 5, lime);
+    ring(0, 0, 35, accent, 5, accentTint);
     if (withCheck) stroke([[-14, 1], [-2, 13], [16, -13]], ink, 6);
     else text('$', 0, 17, 47, { align: 'center', bold: true });
     ctx.restore();
@@ -89,7 +89,7 @@ function drawExitOdds(context, seconds) {
     const cell = w / lots;
     const gap = cell < 13 ? 2 : 4;
     for (let i = 0; i < lots; i++) {
-      ctx.fillStyle = i < filled ? green : '#d4e0d2';
+      ctx.fillStyle = i < filled ? accent : '#dedfe7';
       ctx.fillRect(x + cell * i, y, cell - gap, h);
     }
     if (threshold) {
@@ -99,7 +99,7 @@ function drawExitOdds(context, seconds) {
     }
   };
   const heading = (section, title) => {
-    text(section, 146, 153, 31, { color: green, bold: true });
+    text(section, 146, 153, 31, { color: accent, bold: true });
     text(title, 146, 258, 73, { bold: true });
   };
 
@@ -127,7 +127,7 @@ function drawExitOdds(context, seconds) {
     });
     fadeIn(t, 0.55, () => {
       const selected = t > 1.35;
-      box(555, 595, 1125, 225, selected ? lime : white, selected ? green : line);
+      box(555, 595, 1125, 225, selected ? accentTint : white, selected ? accent : line);
       text('Keep 70 SOL', 625, 686, 63, { bold: true });
       text('$21 claim + up to $8 to trim 30 SOL', 628, 758, 37, { color: muted });
       text('Up to $29', 1595, 685, 58, { bold: true, align: 'right' });
@@ -140,13 +140,13 @@ function drawExitOdds(context, seconds) {
     actor(1577, 885, t + 0.22, ease((t - 1.36) / 0.45), -1);
     fadeIn(t, 0.05, () => {
       box(538, 360, 820, 212, white, line);
-      text('Before the window', 585, 432, 33, { color: green, bold: true });
+      text('Before the window', 585, 432, 33, { color: accent, bold: true });
       text('Trim 30 SOL and buy the claim', 585, 506, 48, { bold: true });
       token(1290, 431, 0.7, true);
     });
     fadeIn(t, 1.16, () => {
-      box(538, 600, 820, 238, lime, green);
-      text('During the 30-second window', 585, 671, 33, { color: green, bold: true });
+      box(538, 600, 820, 238, accentTint, accent);
+      text('During the 30-second window', 585, 671, 33, { color: accent, bold: true });
       text('Send the 70 SOL exit', 585, 744, 48, { bold: true });
       text('$59.88 sell floor', 587, 801, 34, { color: muted });
       token(1290, 671, 0.7, true);
@@ -160,7 +160,7 @@ function drawExitOdds(context, seconds) {
       text('Thin book', 591, 414, 41, { bold: true });
       bar(595, 481, 808, 54, 70, Math.round(ease((t - 0.58) / 0.9) * 42), true);
       text('42 SOL filled · 28 SOL open', 595, 592, 33, { bold: true });
-      text('$70 paid', 1694, 592, 52, { bold: true, align: 'right', color: green });
+      text('$70 paid', 1694, 592, 52, { bold: true, align: 'right', color: accent });
     });
     fadeIn(t, 1.9, () => {
       box(533, 666, 1214, 282, white, line);
@@ -171,7 +171,7 @@ function drawExitOdds(context, seconds) {
     });
   }
   const stage = time < 4.2 ? 0 : time < 9.1 ? 1 : time < 13.6 ? 2 : 3;
-  for (let i = 0; i < 4; i++) stroke([[146 + i * 66, 1009], [196 + i * 66, 1009]], i <= stage ? green : line, 6);
+  for (let i = 0; i < 4; i++) stroke([[146 + i * 66, 1009], [196 + i * 66, 1009]], i <= stage ? accent : line, 6);
 }
 
 if (typeof module !== 'undefined') module.exports = { drawExitOdds };
