@@ -1,0 +1,10 @@
+/.context/
+/.project
+/.playwright-mcp/
+/target/
+node_modules/
+.DS_Store
+.env
+.env.*
+!.env.example
+*-keypair.json
