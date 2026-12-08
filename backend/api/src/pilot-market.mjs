@@ -2,9 +2,10 @@ import { AccountRole } from '@solana/kit';
 import { PublicKey, TransactionInstruction } from '@solana/web3.js';
 import {
   DISCRIMINANTS, buildPlaceMarketOrderIx, buildPlacePostOnlyOrderIx, decodeActiveTraderBuffer,
-  decodeGlobalConfiguration, decodeGlobalTraderIndex, decodeOrderbookHeader, decodeTrader,
+  decodeGlobalConfiguration, decodeGlobalTraderIndex, decodeOrderbook, decodeOrderbookHeader, decodePerpAssetMap, decodeTrader,
   SelfTradeBehavior, Side,
 } from '@ellipsis-labs/rise';
+import { summarizeDepth } from './orderbook.mjs';
 
 const key = value => new PublicKey(value);
 
@@ -71,6 +72,27 @@ export function pilotTrader(venue, wallet) {
   return PublicKey.findProgramAddressSync([Buffer.from('trader'), key(wallet).toBuffer(), Buffer.alloc(2)], venue.phoenix)[0];
 }
 
+export async function readPilotDepth(connection, venue, traderId) {
+  const { context, value: [market, assets] } = await connection.getMultipleAccountsInfoAndContext([
+    key(venue.marketAccounts.orderbook), key(venue.marketAccounts.perpAssetMap),
+  ]);
+  if (!market?.owner.equals(venue.phoenix) || !assets?.owner.equals(venue.phoenix)) {
+    throw new Error('The Phoenix book or mark price is unavailable');
+  }
+  const book = decodeOrderbook(market.data);
+  const metadata = decodePerpAssetMap(assets.data).metadata.entries.find(
+    entry => entry.value.staticMarketParams.marketAccount === venue.marketAccounts.orderbook
+      && entry.value.staticMarketParams.assetId === venue.asset,
+  );
+  const price = metadata?.value.oraclePrice.markPrice.price;
+  const slot = BigInt(context.slot);
+  const markTicks = price && price.ticks > 0n && price.slot <= slot && slot - price.slot <= 150n ? price.ticks : 0n;
+  const { bids, asks } = summarizeDepth(book, slot, traderId);
+  const atomsPerTick = venue.lotsPerSol * venue.tickSize;
+  const asTicks = levels => levels.map(([atoms, lots]) => [atoms / atomsPerTick, lots]);
+  return { bids: asTicks(bids), asks: asTicks(asks), slot, markTicks, takerFeeMicro: BigInt(book.header.defaultTakerFeeMicro) };
+}
+
 export async function readPilotPosition(connection, venue, wallet) {
   const address = pilotTrader(venue, wallet);
   const { globalTraderIndex, activeTraderBuffer } = venue.marketAccounts;
@@ -88,7 +110,7 @@ export async function readPilotPosition(connection, venue, wallet) {
   }
   const buffer = decodeActiveTraderBuffer(arenas.slice(globalTraderIndex.length).map(account => account.data));
   const position = buffer.entries.find(entry => entry.id.traderId === node.nodeIndex && entry.id.assetId === venue.asset);
-  return { registered: true, lots: position?.value.kind === 'position' ? position.value.value.position.baseLotPosition : 0n };
+  return { registered: true, traderId: node.nodeIndex, lots: position?.value.kind === 'position' ? position.value.value.position.baseLotPosition : 0n };
 }
 
 export function enablePilotTrader(venue, admin, trader) {

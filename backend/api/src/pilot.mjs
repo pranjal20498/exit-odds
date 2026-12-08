@@ -2,15 +2,14 @@ import { createPublicKey, randomBytes, verify } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import {
-  buildDepositFundsIx, buildEmberDepositIx, buildRegisterTraderIx, decodeOrderbook, getEmberStateAddress, getEmberVaultAddress, Side,
+  buildDepositFundsIx, buildEmberDepositIx, buildRegisterTraderIx, getEmberStateAddress, getEmberVaultAddress, Side,
 } from '@ellipsis-labs/rise';
 import {
   createAssociatedTokenAccountIdempotentInstruction, createMintToInstruction, getAssociatedTokenAddressSync, getMint,
 } from '@solana/spl-token';
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, SystemProgram, Transaction } from '@solana/web3.js';
-import { summarizeDepth } from './orderbook.mjs';
-import { enablePilotTrader, instruction, loadPilotMarket, pilotTrader, readPilotPosition, restingOrder, starterBuy } from './pilot-market.mjs';
-import { planQuotes, quoteAtoms, quoteOffer, readDraftOffers, reclaimQuote } from './pilot-quotes.mjs';
+import { enablePilotTrader, instruction, loadPilotMarket, pilotTrader, readPilotDepth, readPilotPosition, restingOrder, starterBuy } from './pilot-market.mjs';
+import { maxExitSol, planQuotes, quoteAtoms, quoteOffer, quoteSizes, readDraftOffers, reclaimQuote } from './pilot-quotes.mjs';
 
 const methods = new Set(['exitOddsTestPosition', 'exitOddsPreparePosition', 'exitOddsSubmitPosition', 'exitOddsRequestQuotes']);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -19,9 +18,6 @@ const randomId = () => randomBytes(8).readBigUInt64LE();
 const signersFor = '302a300506032b6570032100';
 const setupWindowMs = 43_000;
 const testGas = 20_000_000;
-const initialPosition = 100n;
-const referenceAtoms = 60n * quoteAtoms;
-const trimAtoms = 59_880_000n;
 
 export class PilotError extends Error {}
 
@@ -40,12 +36,14 @@ function walletAddress(value) {
   }
 }
 
-function verifyRequest(wallet, floor, expires, proof) {
+function verifyRequest(wallet, market, intent, expires, proof) {
   const now = Math.floor(Date.now() / 1000);
   assertPilot(Number.isSafeInteger(expires) && expires >= now && expires <= now + 90, 'The quote request expired. Sign a fresh request.');
   assertPilot(typeof proof === 'string' && /^[A-Za-z0-9+/]{86}==$/.test(proof), 'A wallet signature is required.');
   const publicKey = createPublicKey({ key: Buffer.concat([Buffer.from(signersFor, 'hex'), wallet.toBuffer()]), type: 'spki', format: 'der' });
-  const request = `Exit Odds isolated test network\nFunded quote request\nWallet: ${wallet}\nSell floor: ${floor}\nExpires: ${expires}`;
+  const request = typeof intent === 'string'
+    ? `Exit Odds isolated test network\nFunded quote request\nWallet: ${wallet}\nSell floor: ${intent}\nExpires: ${expires}`
+    : `Exit Odds isolated test network\nFunded exit market\nWallet: ${wallet}\nMarket: ${market}\nKeep at least: ${intent.keep} SOL\nSell floor: ${intent.floor}\nWindow starts: ${intent.startsAt ?? 'Next window'}\nExpires: ${expires}`;
   assertPilot(verify(null, Buffer.from(request), publicKey, Buffer.from(proof, 'base64')), 'The quote request signature does not match this wallet.');
 }
 
@@ -99,15 +97,15 @@ export function createPilot(env) {
     return tx;
   }
 
-  async function prepare(config, venue, wallet) {
+  async function prepare(config, venue, wallet, openingSol) {
     const address = wallet.toBase58();
     const current = await readPilotPosition(connection, venue, address);
     if (current.lots !== 0n) return { complete: true };
     const now = Date.now();
     for (const [owner, request] of pending) if (request.expires <= now) pending.delete(owner);
     const prior = pending.get(address);
-    if (prior && prior.registered === current.registered) return { packet: prior.packet, stage: prior.stage };
-    assertPilot(pending.size < 48, 'The test setup queue is full. Try again shortly.');
+    if (prior && prior.registered === current.registered && prior.openingSol === openingSol) return { packet: prior.packet, stage: prior.stage };
+    assertPilot(prior || pending.size < 48, 'The test setup queue is full. Try again shortly.');
 
     const mint = key(config.mint);
     const { admin, maker, liquidity } = await getDesks(mint);
@@ -117,14 +115,19 @@ export function createPilot(env) {
     let tx;
     const stage = current.registered ? 'position' : 'account';
     if (current.registered) {
-      const atomsPerTick = venue.lotsPerSol * venue.tickSize;
-      const anchor = referenceAtoms / atomsPerTick;
+      const depth = await readPilotDepth(connection, venue);
+      assertPilot(depth.markTicks > 0n, 'The Phoenix mark is stale. Retry after the next price update.');
+      const bestBid = depth.bids[0]?.[0] ?? 0n;
+      const anchor = bestBid > depth.markTicks ? bestBid : depth.markTicks;
       const openingPrice = anchor + 1n;
-      const lots = initialPosition * venue.lotsPerSol;
-      tx = await transaction(payer, [
-        restingOrder(venue, payer.toBase58(), Side.Ask, lots, openingPrice, randomId()),
-        starterBuy(venue, address, lots, openingPrice, randomId()),
-      ], [liquidity]);
+      const lots = openingSol * venue.lotsPerSol;
+      const available = depth.asks.reduce((total, [price, size]) => price <= openingPrice ? total + size : total, 0n);
+      const instructions = [];
+      if (available < lots) {
+        instructions.push(restingOrder(venue, payer.toBase58(), Side.Ask, lots - available, openingPrice, randomId(), depth.slot + 120n));
+      }
+      instructions.push(starterBuy(venue, address, lots, openingPrice, randomId()));
+      tx = await transaction(payer, instructions, [liquidity]);
     } else {
       const trader = pilotTrader(venue, address);
       const collateral = key(venue.collateralMint);
@@ -154,7 +157,7 @@ export function createPilot(env) {
       ], [liquidity, admin]);
     }
     const packet = tx.serialize({ requireAllSignatures: false }).toString('base64');
-    pending.set(address, { packet, stage, expires: now + setupWindowMs, registered: current.registered, message: tx.serializeMessage() });
+    pending.set(address, { packet, stage, expires: now + setupWindowMs, registered: current.registered, openingSol, message: tx.serializeMessage() });
     return { packet, stage };
   }
 
@@ -173,9 +176,14 @@ export function createPilot(env) {
   }
 
   async function requestQuotes(config, venue, wallet, form) {
-    const [floor, expires, proof] = form;
+    const [intent, expires, proof] = form;
+    const legacy = typeof intent === 'string';
+    const floor = legacy ? intent : intent?.floor;
+    const startsAt = legacy ? null : intent?.startsAt;
     assertPilot(typeof floor === 'string' && /^[1-9]\d{0,12}$/.test(floor), 'Enter a valid sell floor.');
-    verifyRequest(wallet, floor, expires, proof);
+    assertPilot(legacy || (typeof intent.keep === 'string' && /^[1-9]\d{0,2}$/.test(intent.keep)
+      && (startsAt === null || Number.isSafeInteger(startsAt))), 'Enter a whole-SOL amount and a valid exit window.');
+    verifyRequest(wallet, config.market, intent, expires, proof);
     const atomsPerTick = venue.lotsPerSol * venue.tickSize;
     const floorAtoms = BigInt(floor);
     assertPilot(floorAtoms % atomsPerTick === 0n, 'Align the sell floor to the Phoenix tick size.');
@@ -183,8 +191,10 @@ export function createPilot(env) {
     const address = wallet.toBase58();
     const current = await readPilotPosition(connection, venue, address);
     const initialLots = current.lots;
-    assertPilot(initialLots > 0n && initialLots <= 100n * venue.lotsPerSol && initialLots % venue.lotsPerSol === 0n,
-      'Set up a whole-SOL test long of up to 100 SOL before requesting funded quotes.');
+    const whole = initialLots / venue.lotsPerSol;
+    const minimum = legacy ? (whole > maxExitSol ? maxExitSol : whole) : BigInt(intent.keep);
+    assertPilot(quoteSizes(initialLots, venue.lotsPerSol, minimum).length > 0,
+      'Choose a whole-SOL exit within your current long and the 100 SOL claim cap.');
     const mint = key(config.mint);
     const program = key(config.program);
     const { admin, maker, liquidity } = await getDesks(mint);
@@ -195,6 +205,7 @@ export function createPilot(env) {
     ]);
     if (!clock || clock.data.length < 40) throw new Error('The validator clock is unavailable');
     const now = Number(clock.data.readBigInt64LE(32));
+    assertPilot(startsAt === null || (startsAt >= now + 15 && startsAt <= now + 3600), 'Schedule the exit between 15 seconds and one hour from the network time.');
     const existing = readDraftOffers(accounts, maker.publicKey);
     assertPilot(!existing.some(offer => offer.state === 1 && offer.start + 30 > now), 'Your funded exit is locked. Submit it during its exit window.');
     assertPilot(!existing.some(offer => offer.state === 0 && offer.expiry > now && offer.floor !== floorTicks), 'A funded quote is still open at a different sell floor.');
@@ -203,8 +214,11 @@ export function createPilot(env) {
       await confirm(connection, refund);
     }
 
-    const quotes = planQuotes(initialLots, venue.lotsPerSol, floorTicks, now, existing);
-    if (quotes.length === 0) return { signatures: [] };
+    const depth = await readPilotDepth(connection, venue, current.traderId);
+    const { quotes, requestedAvailable } = planQuotes({
+      initialLots, lotsPerSol: venue.lotsPerSol, minimum, floor: floorTicks, tickSize: venue.tickSize, now, startsAt,
+    }, depth, existing);
+    if (quotes.length === 0) return { signatures: [], requestedAvailable };
 
     const makerToken = getAssociatedTokenAddressSync(mint, maker.publicKey);
     const makerBalance = BigInt((await connection.getTokenAccountBalance(makerToken)).value.amount);
@@ -214,33 +228,17 @@ export function createPilot(env) {
       await confirm(connection, refill);
     }
 
-    const level = referenceAtoms / atomsPerTick;
-    const book = await connection.getAccountInfo(key(config.market));
-    if (!book?.owner.equals(venue.phoenix)) throw new Error('The Phoenix book is unavailable');
-    const depth = summarizeDepth(decodeOrderbook(book.data), BigInt(await connection.getSlot('confirmed')));
-    const visible = depth.bids.reduce((sum, [price, lots]) => price >= referenceAtoms ? sum + lots : sum, 0n);
-    const target = 72n * venue.lotsPerSol;
-    if (visible < target && (depth.asks[0]?.[0] ?? referenceAtoms + atomsPerTick) > referenceAtoms) {
-      const refill = restingOrder(venue, liquidity.publicKey.toBase58(), Side.Bid, target - visible, level, randomId());
-      await confirm(connection, await transaction(liquidity.publicKey, [refill], [liquidity]));
-    }
-
-    const instructions = quotes.flatMap(quote => {
-      const trims = initialLots > quote.exitLots;
-      return quoteOffer(program, maker.publicKey, mint, venue, {
-        ...quote, wallet, traderAccount, initialLots, floor: floorTicks,
-        trimFloor: trims ? trimAtoms / atomsPerTick : 0n,
-        reference: trims ? level : 0n, trimCap: trims ? 8n * quoteAtoms : 0n,
-      });
-    });
-    return { signatures: [await confirm(connection, await transaction(maker.publicKey, instructions, [maker]))] };
+    const instructions = quotes.flatMap(quote => quoteOffer(program, maker.publicKey, mint, venue, {
+      ...quote, wallet, traderAccount, initialLots, floor: floorTicks,
+    }));
+    return { signatures: [await confirm(connection, await transaction(maker.publicKey, instructions, [maker]))], requestedAvailable };
   }
 
   return {
     supports: method => methods.has(method),
     async run(method, params, config, deployment) {
       const expected = { exitOddsTestPosition: 1, exitOddsPreparePosition: 1, exitOddsSubmitPosition: 2, exitOddsRequestQuotes: 4 };
-      assertPilot(params.length === expected[method], 'The test network request is invalid.');
+      assertPilot(params.length === expected[method] || (method === 'exitOddsPreparePosition' && params.length === 2), 'The test network request is invalid.');
       const wallet = walletAddress(params[0]);
       if (method === 'exitOddsSubmitPosition') return serialize(() => submit(wallet, params[1]));
       const venue = await loadPilotMarket(connection, config, deployment);
@@ -248,7 +246,12 @@ export function createPilot(env) {
         const value = await readPilotPosition(connection, venue, wallet.toBase58());
         return { registered: value.registered, lots: value.lots.toString(), lotsPerSol: venue.lotsPerSol.toString() };
       }
-      if (method === 'exitOddsPreparePosition') return serialize(() => prepare(config, venue, wallet));
+      if (method === 'exitOddsPreparePosition') {
+        const opening = params.length === 2 ? params[1] : '10';
+        assertPilot(typeof opening === 'string' && /^[1-9]\d{0,2}$/.test(opening) && BigInt(opening) <= maxExitSol,
+          'Choose a test long from 1 to 100 whole SOL.');
+        return serialize(() => prepare(config, venue, wallet, BigInt(opening)));
+      }
       return serialize(() => requestQuotes(config, venue, wallet, params.slice(1)));
     },
   };

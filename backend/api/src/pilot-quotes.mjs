@@ -3,6 +3,7 @@ import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAd
 import { PublicKey, SystemProgram, TransactionInstruction } from '@solana/web3.js';
 
 export const quoteAtoms = 1_000_000n;
+export const maxExitSol = 100n;
 const readonly = pubkey => ({ pubkey, isSigner: false, isWritable: false });
 const writable = pubkey => ({ pubkey, isSigner: false, isWritable: true });
 const signer = pubkey => ({ pubkey, isSigner: true, isWritable: true });
@@ -50,14 +51,59 @@ export function readDraftOffers(accounts, maker) {
     }));
 }
 
-export function planQuotes(initialLots, lotsPerSol, floor, now, existing) {
-  const whole = initialLots / lotsPerSol;
-  const sizes = whole === 100n ? [100n, 70n] : [whole];
-  const matching = existing.find(offer => offer.state === 0 && offer.expiry > now && offer.initialLots === initialLots && offer.floor === floor);
-  const group = matching ?? { nonce: newNonce(), start: now + 60, expiry: now + 50 };
-  return sizes.filter(size => !existing.some(offer => offer.state === 0 && offer.expiry > now && offer.nonce.equals(group.nonce) && offer.exitLots === size * lotsPerSol))
-    .map(size => ({
-      nonce: group.nonce, start: group.start, expiry: group.expiry,
-      exitLots: size * lotsPerSol, premium: size === 100n ? 35n * quoteAtoms : size * 300_000n,
-    }));
+const min = (left, right) => left < right ? left : right;
+const max = (left, right) => left > right ? left : right;
+const ceil = (amount, divisor) => (amount + divisor - 1n) / divisor;
+
+export function quoteSizes(initialLots, lotsPerSol, minimum) {
+  const largest = min(initialLots / lotsPerSol, maxExitSol);
+  if (minimum > largest || minimum < 1n) return [];
+  return largest === minimum ? [minimum] : [minimum, largest];
+}
+
+function priceQuote(exitSol, terms, depth) {
+  const { initialLots, lotsPerSol, floor, tickSize } = terms;
+  const exitLots = exitSol * lotsPerSol;
+  const trimLots = initialLots - exitLots;
+  let trimRemaining = trimLots;
+  let trimFloor = 0n;
+  let eligible = 0n;
+  for (const [price, available] of depth.bids) {
+    const used = min(trimRemaining, available);
+    if (used) trimFloor = price;
+    trimRemaining -= used;
+    if (price >= floor) eligible += available - used;
+  }
+  if (trimRemaining > 0n || (trimLots > 0n && depth.markTicks <= 0n)) return null;
+
+  const reference = trimLots > 0n ? depth.markTicks : 0n;
+  const adverse = max(reference - trimFloor, 0n) * trimLots * tickSize;
+  // A price improvement can increase taker fees. Reserve for the better of the mark and top bid,
+  // plus rounding up for every lot as the conservative bound on the number of matches.
+  const feeNotional = max(depth.bids[0]?.[0] ?? 0n, reference) * trimLots * tickSize;
+  const fees = ceil(feeNotional * max(depth.takerFeeMicro, 0n), quoteAtoms) + trimLots;
+  const threshold = ceil(exitLots * 4n, 5n);
+  const shortfall = max(threshold - eligible, 0n);
+  const premiumBps = 1500n + ceil(5000n * shortfall, threshold);
+  return {
+    exitLots, trimFloor, reference, trimCap: adverse + fees,
+    premium: ceil(exitSol * quoteAtoms * premiumBps, 10_000n),
+  };
+}
+
+export function planQuotes(terms, depth, existing) {
+  const { initialLots, lotsPerSol, minimum, floor, now, startsAt } = terms;
+  const matching = existing.find(offer => offer.state === 0 && offer.expiry > now && offer.initialLots === initialLots
+    && offer.floor === floor && (startsAt === null || offer.start === startsAt));
+  const start = matching?.start ?? startsAt ?? now + 60;
+  const expiry = matching?.expiry ?? Math.min(now + 50, start - 5);
+  const nonce = matching?.nonce ?? newNonce();
+  const active = existing.filter(offer => offer.state === 0 && offer.expiry > now && offer.nonce.equals(nonce));
+  const sizes = quoteSizes(initialLots, lotsPerSol, minimum);
+  const quotes = sizes.filter(size => !active.some(offer => offer.exitLots === size * lotsPerSol))
+    .map(size => priceQuote(size, terms, depth))
+    .filter(Boolean)
+    .map(quote => ({ ...quote, nonce, start, expiry }));
+  const requestedAvailable = [...active, ...quotes].some(offer => offer.exitLots === minimum * lotsPerSol);
+  return { quotes, requestedAvailable };
 }

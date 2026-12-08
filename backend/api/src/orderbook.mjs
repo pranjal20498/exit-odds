@@ -1,11 +1,12 @@
 import { decodeOrderbook } from '@ellipsis-labs/rise';
 
-export function summarizeDepth(book, slot) {
+export function summarizeDepth(book, slot, excludeTraderId) {
   const lotsPerSol = 10n ** BigInt(book.header.baseLotsDecimals);
   const atomsPerTick = lotsPerSol * book.header.tickSizeInQuoteLotsPerBaseLot;
   function levels(orders, descending) {
     const prices = new Map();
     for (const { order, orderId } of orders) {
+      if (excludeTraderId !== undefined && order.traderPositionId?.traderId === excludeTraderId) continue;
       if (order.lastValidSlot !== null && order.lastValidSlot < slot) continue;
       if (order.isConditionalOrder || order.isStopLoss || order.numBaseLotsRemaining === 0n) continue;
       const price = orderId.priceInTicks * atomsPerTick;
