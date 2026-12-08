@@ -22,12 +22,12 @@ export function testPosition(release: Release, address: string) {
 }
 
 type Setup = { complete: true } | { packet: string; stage: string };
-export async function openTestPosition(release: Release, session: Session, progress: (step: string) => void) {
+export async function openTestPosition(release: Release, session: Session, openingSol: bigint, progress: (step: string) => void) {
   const { address } = session.account;
   for (let step = 0; step < 3; step += 1) {
-    const packet = await pilot<Setup>(release, 'exitOddsPreparePosition', [address]);
+    const packet = await pilot<Setup>(release, 'exitOddsPreparePosition', [address, openingSol.toString()]);
     if ('complete' in packet) return;
-    progress(packet.stage === 'position' ? 'Signing the Phoenix order to open a 100 SOL long…' : 'Signing test wallet funding and Phoenix registration…');
+    progress(packet.stage === 'position' ? `Signing the Phoenix order to open a ${openingSol} SOL long…` : 'Signing test wallet funding and Phoenix registration…');
     const transaction = Transaction.from(Buffer.from(packet.packet, 'base64'));
     const signed = await signLegacyTransaction(release, session, transaction);
     await pilot(release, 'exitOddsSubmitPosition', [address, signed.toString('base64')]);
@@ -36,11 +36,14 @@ export async function openTestPosition(release: Release, session: Session, progr
   if (BigInt(position.lots) <= 0n) throw new Error('Position setup is incomplete. Refresh and retry.');
 }
 
-export async function fundedTestQuotes(release: Release, session: Session, floorAtoms: bigint) {
+export async function fundedTestQuotes(release: Release, session: Session, floorAtoms: bigint, minimum: bigint, startsAt: number | null) {
   const { address } = session.account;
   const floor = floorAtoms.toString();
   const expires = Math.floor(Date.now() / 1000) + 70;
-  const message = new TextEncoder().encode(`Exit Odds isolated test network\nFunded quote request\nWallet: ${address}\nSell floor: ${floor}\nExpires: ${expires}`);
+  const keep = minimum.toString();
+  const message = new TextEncoder().encode(`Exit Odds isolated test network\nFunded exit market\nWallet: ${address}\nMarket: ${release.book.toBase58()}\nKeep at least: ${keep} SOL\nSell floor: ${floor}\nWindow starts: ${startsAt ?? 'Next window'}\nExpires: ${expires}`);
   const signature = await signWalletMessage(session, message);
-  return pilot<{ signatures: string[] }>(release, 'exitOddsRequestQuotes', [address, floor, expires, signature]);
+  return pilot<{ signatures: string[]; requestedAvailable: boolean }>(release, 'exitOddsRequestQuotes', [
+    address, { floor, keep, startsAt }, expires, signature,
+  ]);
 }

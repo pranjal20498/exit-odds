@@ -51,7 +51,7 @@ function onChainTerms(fields: FormData, venue: Venue): Terms {
   if (!Number.isInteger(expiry) || !Number.isInteger(startsAt) || expiry > startsAt) {
     throw new Error('Set a quote expiration at or before the start of the exit window.');
   }
-  const initialLots = parseDecimal(value('initial'), 0) * venue.lotsPerSol;
+  const initialLots = parseDecimal(value('initial'), venue.lotsPerSol.toString().length - 1);
   const exitLots = parseDecimal(value('keep'), 0) * venue.lotsPerSol;
   const premium = parseDecimal(value('premium'), 6);
   if (exitLots === 0n || initialLots < exitLots || exitLots > 100n * venue.lotsPerSol || premium > exitLots / venue.lotsPerSol * ATOMS_PER_USDC) {
@@ -98,6 +98,8 @@ export default function LiveTicket({ floor, minKeep, setMinKeep }: { floor: stri
   const [requestError, setRequestError] = useState('');
   const [tick, setTick] = useState(0);
   const [position, setPosition] = useState<TestPosition>();
+  const [openingSize, setOpeningSize] = useState('');
+  const [exitStart, setExitStart] = useState('');
   const [pilotStatus, setPilotStatus] = useState('');
   const [positionError, setPositionError] = useState('');
   const requestId = useRef(0);
@@ -244,6 +246,8 @@ export default function LiveTicket({ floor, minKeep, setMinKeep }: { floor: stri
 
   const liveBook = networkError ? undefined : book;
   const longLots = BigInt(position?.lots ?? '0');
+  const wholeLong = position && longLots > 0n ? longLots / BigInt(position.lotsPerSol) : 0n;
+  const maximumKeep = Math.min(Number(wholeLong), 100);
   const minimum = /^\d+$/.test(minKeep) ? BigInt(minKeep) : 0n;
   const groups = new Map<string, Offer[]>();
   const intentKey = (offer: Offer) => [offer.terms.traderAccount.toBase58(), offer.terms.nonce].join('/');
@@ -293,29 +297,55 @@ export default function LiveTicket({ floor, minKeep, setMinKeep }: { floor: stri
           {release.testPilot && session && <section className="test-position" aria-label="Phoenix test position">
             <h3>{longLots > 0n && position ? `${size(longLots, BigInt(position.lotsPerSol))} long on Phoenix` : position ? 'Open a Phoenix test position' : 'Checking your Phoenix position'}</h3>
             {positionError && <p role="alert" className="feedback">{positionError}</p>}
-            {position && longLots === 0n && <p className="live-caption">The test faucet sponsors setup and opens a 100 SOL perpetual long.</p>}
-            {position && longLots > 0n && <p className="live-caption">Your <a className="text-link" href="#book">sell floor</a>{floor ? ` is $${floor}` : ' sets the quote price'}. The test desk funds the claims and can add resting bids.</p>}
-            <div className="wallet-controls">
-              {position && longLots === 0n && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
-                try { await openTestPosition(release, session, setPilotStatus); }
-                finally { setPilotStatus(''); }
-                setPosition(await testPosition(release, address));
-              })}>Fund and open test position</button>}
-              {position && longLots > 0n && <button className="primary" disabled={busy} onClick={() => void perform(async () => {
-                setPilotStatus('');
-                const floorAtoms = parseDecimal(floor, 6);
-                if (floorAtoms <= 0n) throw new Error('Enter a positive sell floor in the live book.');
-                const result = await fundedTestQuotes(release, session, floorAtoms);
-                setPilotStatus(result.signatures.length ? 'Test quotes funded. Choose the terms below.' : 'Your funded terms are available below.');
-              })}>Get funded quotes</button>}
-              {positionError && <button className="secondary" disabled={busy} onClick={() => void perform(async () => {
+            {position && longLots === 0n && <>
+              <p className="live-caption">The test faucet sponsors Phoenix registration and collateral.</p>
+              <form className="market-ticket-fields" onSubmit={event => {
+                event.preventDefault();
+                void perform(async () => {
+                  const amount = parseDecimal(openingSize, 0);
+                  if (amount < 1n || amount > 100n) throw new Error('Choose a test long from 1 to 100 whole SOL.');
+                  try { await openTestPosition(release, session, amount, setPilotStatus); }
+                  finally { setPilotStatus(''); }
+                  setPosition(await testPosition(release, address));
+                });
+              }}>
+                <label>Opening position (SOL)<input type="number" min="1" max="100" step="1" required value={openingSize} onChange={event => setOpeningSize(event.target.value)} /></label>
+                <button className="primary" type="submit" disabled={busy}>Fund and open test position</button>
+              </form>
+            </>}
+            {position && maximumKeep > 0 && <>
+              <p className="live-caption">Your <a className="text-link" href="#book">sell floor</a>{floor ? ` is $${floor}` : ' sets the IOC limit'}. The test desk prices claims from current visible bids.</p>
+              <form className="market-ticket-fields" onSubmit={event => {
+                event.preventDefault();
+                void perform(async () => {
+                  setPilotStatus('');
+                  const floorAtoms = parseDecimal(floor, 6);
+                  if (floorAtoms <= 0n) throw new Error('Enter a positive sell floor in the live book.');
+                  const minimum = minKeep ? parseDecimal(minKeep, 0) : BigInt(maximumKeep);
+                  const startsAt = exitStart ? new Date(exitStart).getTime() / 1000 : null;
+                  if (startsAt !== null && !Number.isSafeInteger(startsAt)) throw new Error('Choose a valid exit window.');
+                  const result = await fundedTestQuotes(release, session, floorAtoms, minimum, startsAt);
+                  if (!result.requestedAvailable) {
+                    setPilotStatus(result.signatures.length
+                      ? 'The selected trim lacks executable bid depth or a current mark. Review the larger funded size below.'
+                      : 'The selected trim lacks executable bid depth or a current mark. Choose a larger keep size or check the book again.');
+                  } else setPilotStatus(result.signatures.length ? 'Test quotes funded. Choose the terms below.' : 'Your funded terms are available below.');
+                });
+              }}>
+                <label>Minimum to keep (SOL)<input type="number" min="1" max={maximumKeep} step="1" placeholder={String(maximumKeep)} value={minKeep} onChange={event => setMinKeep(event.target.value)} /></label>
+                <label>Exit window start (optional)<input type="datetime-local" step="1" value={exitStart} onChange={event => setExitStart(event.target.value)} /></label>
+                <span className="live-caption">Leave the time blank for the next 30-second window.</span>
+                <button className="primary" type="submit" disabled={busy}>Get funded quotes</button>
+              </form>
+            </>}
+            {position && longLots !== 0n && maximumKeep === 0 && <p className="live-caption">The funded claim requires at least 1 whole SOL long.</p>}
+            {positionError && <button className="secondary" disabled={busy} onClick={() => void perform(async () => {
                 setPosition(await testPosition(release, address));
                 setPositionError('');
-              })}>Retry position check</button>}
-            </div>
+            })}>Retry position check</button>}
             {pilotStatus && <p role="status" className="live-caption">{pilotStatus}</p>}
           </section>}
-          <label className="minimum">Minimum to keep (SOL) <input type="number" min="1" max="100" step="1" placeholder="Any size" value={minKeep} onChange={event => setMinKeep(event.target.value)} /></label>
+          {!release.testPilot && <label className="minimum">Minimum to keep (SOL) <input type="number" min="1" max="100" step="1" placeholder="Any size" value={minKeep} onChange={event => setMinKeep(event.target.value)} /></label>}
           {groups.size === 0 && <p className="live-caption">No funded quote for your selected size.</p>}
           {[...groups.entries()].map(([group, items]) => {
             const sorted = [...items].sort((a, b) => {
@@ -329,6 +359,7 @@ export default function LiveTicket({ floor, minKeep, setMinKeep }: { floor: stri
                   setPilotStatus('');
                   if (!await isFunded(release, offer)) throw new Error('This quote no longer has enough funds.');
                   await submit(orderInstructions(release.program, offer, liveBook.venue, 'accept'));
+                if (release.testPilot) setPosition(await testPosition(release, address));
                 })} />)}
             </div>;
           })}
@@ -384,7 +415,7 @@ function NativeFields({ values, fund }: { values?: Record<string, string>; fund?
       <label>Intent ID<input name="nonce" defaultValue={values?.nonce} inputMode="numeric" required /></label></>}
     <label>Account index<input name="index" defaultValue={values?.index ?? '0'} type="number" min="0" max="255" required /></label>
     <label>Subaccount index<input name="subaccount" defaultValue={values?.subaccount ?? '0'} type="number" min="0" max="255" required /></label>
-    <label>Current long (SOL)<input name="initial" defaultValue={values?.initial} type="number" min="1" step="1" required /></label>
+    <label>Current long (SOL)<input name="initial" defaultValue={values?.initial} type="number" min="1" step="any" required /></label>
     <label>Exit sell floor (USD)<input name="floor" defaultValue={values?.floor} inputMode="decimal" required /></label>
     <label>Trim reference (USD)<input name="reference" defaultValue={values?.reference} inputMode="decimal" /></label>
     <label>Quote expires at (local time)<input name="expiry" defaultValue={values?.expiry} type="datetime-local" step="1" required /></label>

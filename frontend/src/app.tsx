@@ -11,7 +11,7 @@ const preferred = [...quotes].sort((a, b) => compareCost(a) - compareCost(b) || 
 export default function App() {
   const [keep, setKeep] = useState<number>(preferred.keep);
   const [minimumKeep, setMinimumKeep] = useState('');
-  const [floor, setFloor] = useState('59.88');
+  const [floor, setFloor] = useState<string>();
   const quote = quotes.find(item => item.keep === keep) ?? preferred;
   const trim = startingPosition - keep;
 
@@ -29,7 +29,7 @@ export default function App() {
 
         <div className="workspace">
           <Suspense fallback={<section id="orders" className="panel ticket live-panel" aria-busy="true"><h2>Funded orders</h2></section>}>
-            <LiveTicket floor={floor} minKeep={minimumKeep} setMinKeep={setMinimumKeep} />
+            <LiveTicket floor={floor ?? ''} minKeep={minimumKeep} setMinKeep={setMinimumKeep} />
           </Suspense>
           <LiveDepth floor={floor} setFloor={setFloor} />
         </div>
@@ -57,7 +57,7 @@ export default function App() {
               <div><dt>Maximum spend</dt><dd>{dollars(compareCost(quote))}</dd></div>
               <div><dt>Maximum claim</dt><dd>{dollars(keep * 100)}</dd></div>
             </dl>
-            <a className="primary" href="#orders" onClick={() => setMinimumKeep(String(keep))}>Find offers for {keep} SOL or more <ArrowDown size={17} aria-hidden="true" /></a>
+            <a className="primary" href="#orders">Open live ticket <ArrowDown size={17} aria-hidden="true" /></a>
           </section>
           <section className="sequence" aria-labelledby="sequence-title">
             <h2 id="sequence-title">Your two signatures</h2>

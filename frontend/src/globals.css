@@ -233,3 +233,14 @@ legend { font-size: 13px; font-weight: 650; margin-bottom: 8px; padding: 0; }
   border-bottom: 1px solid var(--line);
 }
 .test-position h3, .test-position p { margin: 0; }
+.market-ticket-fields {
+  display: grid;
+  gap: 10px;
+}
+.market-ticket-fields label {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.market-ticket-fields .live-caption { margin: 0; }

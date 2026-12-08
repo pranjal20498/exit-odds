@@ -10,7 +10,7 @@ export default function FillBook({ keep, preview = false }: { keep: number; prev
 
   return <section id={preview ? undefined : 'fill'} className="panel fill" aria-labelledby={title} data-visual="fill-outcome" data-moment="fill-threshold">
     <div className="book-header">
-      <h2 id={title}>{preview ? '70 SOL exit' : 'Fill calculator'}</h2>
+      <h2 id={title}>{preview ? `${keep} SOL exit` : 'Fill calculator'}</h2>
       <span className="book-market">{preview ? 'Example · SOL–PERP' : 'SOL–PERP'}</span>
     </div>
     <div className="book-parameters"><span>Sell floor <strong>{dollars(sellFloorCents)}</strong></span><span>Payout threshold <strong>{threshold} SOL</strong></span></div>

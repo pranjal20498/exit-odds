@@ -13,7 +13,7 @@ export default function Landing() {
             <div className="hero-copy">
               <p className="market">Phoenix SOL perpetuals</p>
               <h1 id="landing-title">A funded claim <em>on your SOL exit.</em></h1>
-              <p>Set a sell floor for your SOL order. If the first valid attempt fills less than 80%, the claim pays.</p>
+              <p>Choose your exit size and sell floor. If your first valid attempt fills less than 80%, the claim pays.</p>
               <div className="hero-actions">
                 <a className="primary" href="/app">Open exit ticket <ArrowUpRight aria-hidden="true" size={18} /></a>
                 <a className="text-link" href="#how-it-works">Watch how it works <ArrowDown aria-hidden="true" size={16} /></a>
@@ -25,7 +25,7 @@ export default function Landing() {
 
         <section id="how-it-works" className="landing-film" aria-labelledby="how-title">
           <div className="shell">
-            <h2 id="how-title">From 100 SOL to one exit.</h2>
+            <h2 id="how-title">See how an exit settles.</h2>
             <div className="film-layout">
               <video
                 className="explainer"
@@ -40,7 +40,7 @@ export default function Landing() {
                 <a href="/media/how-exit-odds-works.mp4">Download the explainer video</a>
               </video>
               <div className="film-notes">
-                <h3>Keep 100 or trim to 70?</h3>
+                <h3>Example trade</h3>
                 <dl className="example-costs">
                   <div><dt>Keep 100 SOL</dt><dd>$35 premium</dd></div>
                   <div><dt>Keep 70 SOL</dt><dd>$21 + up to $8 to trim</dd></div>
