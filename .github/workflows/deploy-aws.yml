@@ -48,6 +48,7 @@ jobs:
           role-to-assume: ${{ secrets.AWS_GITHUB_ROLE_ARN }}
           role-session-name: exit-odds-${{ github.run_id }}
           allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          mask-aws-account-id: true
       - name: Deploy verified release
         env:
           RELEASE_COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
