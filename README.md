@@ -6,7 +6,7 @@ A Phoenix Perpetuals trader plans to stay long through a release and exit a minu
 
 [Open the exit ticket](https://exit-odds.onrender.com/app) · [Watch the walkthrough](https://exit-odds.onrender.com/#how-it-works) · [Reviewed r8 README](https://github.com/pranjal20498/exit-odds/blob/b58b3ff24f2bdfd3395bfab9e797f5658a74bf1b/README.md) · [Protocol specification](docs/SPEC.md)
 
-[Architecture](#architecture) · [User flow](#user-flow) · [Main-track rubric](#main-track-judging-rubric) · [Run locally](#run-locally)
+[Architecture](#architecture) · [User flow](#user-flow) · [Run locally](#run-locally)
 
 ## What the trader does
 
@@ -87,10 +87,6 @@ flowchart TD
 ```
 
 The 70 SOL order is the reviewed example. The ticket takes a minimum keep size, and the test desk prices the requested size and the largest eligible alternative using confirmed bids. Traders can also share a quote request with another wallet. A counterparty can open that link, select **Fund a quote**, and set the premium and any trim terms before funding the vault.
-
-## Main-track judging rubric
-
-[Solana Perps and Prediction Markets judging criteria](https://hackathons.solana.com/hackathons/perps-and-prediction-markets#judging)
 
 **User and problem.** The initial user is a Phoenix SOL perp trader who wants exposure through a scheduled event and a controlled exit immediately afterward. A limit protects price. A funded claim addresses the risk that liquidity disappears at that price. Comparing the $35 keep-100 offer with the $29 maximum cost to keep 70 shows how the claim can change a real sizing decision.
 
