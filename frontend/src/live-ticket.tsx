@@ -371,7 +371,16 @@ export default function LiveTicket({ floor, minKeep, setMinKeep }: { floor: stri
               action={pending && !expired ? `Send my ${size(offer.terms.exitLots, offer.terms.lotsPerSol).replace(' SOL', '')}-SOL exit` : undefined}
               disabled={busy || !inWindow} expired={expired} onAction={() => void perform(async () => {
                 await submit(orderInstructions(release.program, offer, liveBook.venue, 'exercise'));
-                if (release.testPilot) setPosition(await testPosition(release, address));
+                if (release.testPilot) {
+                  setMinKeep('');
+                  setExitStart('');
+                  try {
+                    setPosition(await testPosition(release, address));
+                    setPositionError('');
+                  } catch (error) {
+                    setPositionError(errorText(error));
+                  }
+                }
               })} timing={pending && !expired ? inWindow
                 ? `Send your exit within ${offer.terms.startsAt + WINDOW_SECONDS - liveBook.now}s`
                 : `Exit window opens in ${offer.terms.startsAt - liveBook.now}s` : undefined} />;
